@@ -10,6 +10,8 @@ The live version shows in the app (Menu, and About) and at `/version.json` on th
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-11-28
+
 ### Added
 
 - Tap the header to choose your nation (listed in AST order, in its token color) and your era, from Early Bronze Age to Late Iron Age. The header shows both.
