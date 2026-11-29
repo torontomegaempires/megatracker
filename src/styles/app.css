@@ -1061,11 +1061,6 @@ p {
   font-variant-numeric: tabular-nums;
 }
 
-.adv-bonus {
-  padding: 0 4px;
-  font-size: 12px;
-}
-
 .adv-bonus.bonus-green {
   background: var(--green);
   color: var(--on-swatch);
