@@ -33,6 +33,23 @@ const FREE_PICK_TEXT = {
   oneVP: { source: 'Primal Philosophy', text: 'Take one 1-VP advance for free.' },
 };
 
+type CardBonus = { kind: 'bonus-green' | 'bonus-black' | 'bonus-rainbow'; text: string; label: string };
+
+/** Special purchase bonuses and free credits an Advance gives, shown beside its printed credits. */
+function cardBonuses(a: Advance): CardBonus[] {
+  if (a.name === 'Anatomy') return [{ kind: 'bonus-green', text: '<100', label: 'Free science card worth less than 100' }];
+  if (a.name === 'Library') return [{ kind: 'bonus-black', text: '-40', label: '40 discount on purchases' }];
+  const x = a.extraCredit;
+  if (x === '10for40')
+    return [
+      { kind: 'bonus-rainbow', text: '+40', label: '40 credits of your choice of colors' },
+      { kind: 'bonus-rainbow', text: '-10', label: 'Give up 10 credits of one color' },
+    ];
+  if (typeof x === 'number' && x !== 0)
+    return [{ kind: 'bonus-rainbow', text: `+${Math.abs(x)}`, label: `${Math.abs(x)} credits of your choice of colors` }];
+  return [];
+}
+
 export function AdvancesView({ onOpen, onFunds }: { onOpen: (name: string) => void; onFunds: () => void }) {
   const { game, dispatch } = useGame();
   const listing = visibleAdvances(game);
@@ -239,6 +256,7 @@ export function AdvanceRow({
   const discount = a.price - c;
   const fromChain = chainDiscount(game, a);
   const credits = COLORS.filter((col) => a.credits[col]);
+  const bonuses = cardBonuses(a);
   const worse = owned ? new Set<string>() : worsenedCalamities(game);
   const classes = ['adv', owned && 'owned', barred && 'barred', chainStart && 'chain-start'].filter(Boolean).join(' ');
 
@@ -264,13 +282,18 @@ export function AdvanceRow({
             )}
             {a.name}
           </span>
-          {(credits.length > 0 || a.calamities.length > 0) && (
+          {(credits.length > 0 || bonuses.length > 0 || a.calamities.length > 0) && (
             <span className="adv-tags">
-              {credits.length > 0 && (
+              {(credits.length > 0 || bonuses.length > 0) && (
                 <span className="adv-credits">
                   {credits.map((col) => (
                     <span key={col} className={`adv-credit c-${col}`} aria-label={`${COLOR_NAMES[col]} credit ${a.credits[col]}`}>
                       {a.credits[col]}
+                    </span>
+                  ))}
+                  {bonuses.map((b) => (
+                    <span key={b.text} className={`adv-credit adv-bonus ${b.kind}`} aria-label={b.label}>
+                      {b.text}
                     </span>
                   ))}
                 </span>

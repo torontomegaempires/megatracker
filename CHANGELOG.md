@@ -10,6 +10,10 @@ The live version shows in the app (Menu, and About) and at `/version.json` on th
 
 ## [Unreleased]
 
+### Added
+
+- The Advances list shows each card's special bonus beside its credits: a free science card under 100 (Anatomy), a 40 discount (Library), and free credits of your choice (Monument, Written Record, Literature, Moveable Type Printing, Paper Money, The Four Arts).
+
 ## [0.8.0] - 2026-11-28
 
 ### Added
