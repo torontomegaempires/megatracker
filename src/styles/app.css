@@ -1061,6 +1061,29 @@ p {
   font-variant-numeric: tabular-nums;
 }
 
+.adv-bonus.bonus-green {
+  background: var(--green);
+  color: var(--on-swatch);
+}
+
+.adv-bonus.bonus-black {
+  background: #1a1a1a;
+  color: #fff;
+}
+
+.adv-bonus.bonus-rainbow {
+  background: linear-gradient(
+    to right,
+    var(--red) 0 20%,
+    var(--orange) 20% 40%,
+    var(--yellow) 40% 60%,
+    var(--green) 60% 80%,
+    var(--blue) 80% 100%
+  );
+  color: #fff;
+  text-shadow: 0 0 2px #000, 0 0 3px #000;
+}
+
 .adv.owned .adv-credit {
   opacity: 0.55;
 }
