@@ -10,6 +10,10 @@ The live version shows in the app (Menu, and About) and at `/version.json` on th
 
 ## [Unreleased]
 
+### Fixed
+
+- The tab bar icons are now spaced evenly across the full width instead of bunching to the left.
+
 ## [0.9.0] - 2026-11-29
 
 ### Added
