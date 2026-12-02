@@ -10,6 +10,14 @@ The live version shows in the app (Menu, and About) and at `/version.json` on th
 
 ## [Unreleased]
 
+### Changed
+
+- Shared games now run on Mega Games, the group's game records site, so finished games can go straight into the group's records. Games started before this version can't be continued: start a new shared game after updating.
+
+### Added
+
+- Shared games work without signal: changes made offline are kept on your phone, even if you reload, and sent in order when the connection is back. The Game tab shows how many are waiting, with a button to try again. If the host ends the game while offline, it ends once their phone is back online.
+
 ## [0.10.0] - 2026-12-02
 
 ### Added
