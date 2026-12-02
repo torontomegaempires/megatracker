@@ -13,6 +13,11 @@
   framework = "#custom"
   autoLaunch = false
 
+# Deploy previews are opt-in, to save deploys on the free plan: a pull request only gets one
+# when its latest commit message contains [preview]. Netlify skips the build when this exits 0.
+[context.deploy-preview]
+  ignore = "! git log -1 --pretty=%B $COMMIT_REF | grep -qi '\\[preview\\]'"
+
 # Single-page app: serve index.html for any unknown path.
 [[redirects]]
   from = "/*"
