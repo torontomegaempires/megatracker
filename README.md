@@ -74,6 +74,10 @@ Deployed on Netlify (`netlify.toml`) from two branches:
   request merges. Use it to try changes before releasing them. It uses Netlify's Branch deploys
   environment variables, so point its `DATABASE_URL` at a Neon branch other than production's.
 
+Pull requests don't get a deploy preview by default, to save Netlify deploys. To get one, push
+a commit with `[preview]` in its message (for example
+`git commit --allow-empty -m "Build preview [preview]"`); Netlify skips the build otherwise.
+
 ## Versions and releases
 
 Megatracker uses [semantic versioning](https://semver.org/); the version lives in
