@@ -1,6 +1,6 @@
 import type { BlockId, Credits, Era, ExtraCredit } from '../data';
 import { BLOCKS, buildingIn, COLORS, ERAS, rulesFor } from '../data';
-import { buildingsOn, freePickMatches, payment } from './selectors';
+import { buildingsOn, freePickMatches, fundsBreakdown, payment } from './selectors';
 
 export type FilterId = 'unowned' | 'affordable' | 'almostAffordable' | 'goal' | 'owned' | 'all';
 export type SortId = 'alpha' | 'cost' | 'vp' | 'economy' | 'discount' | 'color' | 'chains';
@@ -15,6 +15,29 @@ export interface Funding {
   /** Commodities kept for next turn: not counted in funds and not turned in when buying. */
   held: string[];
   treasury: number;
+}
+
+/**
+ * The Far East's Cultural Heritage card, held by each player in 3 and 4 player games from the
+ * start. It counts as one missing card of an incomplete set when buying Advances, then is discarded.
+ */
+export interface Heritage {
+  /** The game uses Cultural Heritage: the Far East always does, The West and The East by choice. */
+  enabled: boolean;
+  /** You still hold the card. */
+  has: boolean;
+  /** It is part of this turn's purchase. */
+  use: boolean;
+}
+
+/**
+ * Cultural Heritage is only for 3 and 4 player games. The Far East always has it; The West and
+ * The East offer it as an optional module.
+ */
+export function heritageOffer(block: BlockId, playerCount: number): 'always' | 'optional' | null {
+  if (playerCount !== 3 && playerCount !== 4) return null;
+  if (block === 'fareast') return 'always';
+  return block === 'west' || block === 'east' ? 'optional' : null;
 }
 
 /** The Special Buildings expansion. Buildings are named by their civilization's id. */
@@ -61,6 +84,7 @@ export interface GameState {
   owned: string[];
   credits: Credits;
   funding: Funding;
+  heritage: Heritage;
   considering: string[];
   /** Advances the player plans to buy over the game, in the order they were added. */
   goal: string[];
@@ -120,6 +144,13 @@ export function loadFunding(saved: unknown): Funding {
   return { hand: { ...f.hand }, held: f.held.filter((id) => (f.hand![id] ?? 0) > 0), treasury };
 }
 
+/** Cultural Heritage from a saved game; games saved before it are treated as having already used it. */
+export function loadHeritage(saved: unknown): Heritage {
+  const h = (saved ?? {}) as Partial<Heritage>;
+  const has = h.has === true;
+  return { enabled: has || h.enabled === true, has, use: has && h.use === true };
+}
+
 export function newBuildings(enabled = false): BuildingsState {
   return { enabled, civ: null, era: 'eba', owned: null, controlled: [], considering: false, goal: false, sacrificing: [] };
 }
@@ -171,7 +202,13 @@ export function startingCredits(playerCount: number): number {
   return 0;
 }
 
-export function newGame(block: BlockId, playerCount: number, buildings = false): GameState {
+function startingHeritage(block: BlockId, playerCount: number, chosen: boolean): Heritage {
+  const offer = heritageOffer(block, playerCount);
+  const has = offer === 'always' || (offer === 'optional' && chosen);
+  return { enabled: has, has, use: false };
+}
+
+export function newGame(block: BlockId, playerCount: number, buildings = false, heritage = false): GameState {
   const c = startingCredits(playerCount);
   return {
     schema: 1,
@@ -180,6 +217,7 @@ export function newGame(block: BlockId, playerCount: number, buildings = false):
     owned: [],
     credits: { blue: c, green: c, orange: c, red: c, yellow: c },
     funding: emptyFunding(),
+    heritage: startingHeritage(block, playerCount, heritage),
     considering: [],
     goal: [],
     view: {
@@ -206,6 +244,8 @@ export type Action =
   | { type: 'setCommodity'; id: string; count: number }
   | { type: 'toggleHeld'; id: string }
   | { type: 'setTreasury'; treasury: number }
+  | { type: 'toggleHeritage' }
+  | { type: 'setHeritageModule'; enabled: boolean }
   | { type: 'clearHand' }
   | { type: 'resolveChoice'; delta: Credits }
   | { type: 'cancelChoice' }
@@ -265,6 +305,10 @@ function buy(state: GameState): GameState {
 
   // Turn in every commodity that isn't kept, then only as much treasury as the rest of the cost needs.
   const treasury = state.funding.treasury - payment(state).treasury;
+  // Cultural Heritage is discarded once it adds to a set; a sacrificed building takes the first place.
+  const cards = fundsBreakdown(state).buildingCards;
+  const heritageSpent = state.heritage.has && state.heritage.use && !!cards && cards.used > cards.sacrificed;
+  const heritage = heritageSpent ? { ...state.heritage, has: false, use: false } : state.heritage;
   const hand = Object.fromEntries(state.funding.held.map((id) => [id, state.funding.hand[id] ?? 0]).filter(([, n]) => n));
 
   const filter = state.view.filter === 'affordable' || state.view.filter === 'almostAffordable' ? 'unowned' : state.view.filter;
@@ -281,6 +325,7 @@ function buy(state: GameState): GameState {
   return drainQueue({
     ...state,
     buildings,
+    heritage,
     owned,
     considering: [],
     funding: { hand, held: [], treasury },
@@ -335,6 +380,13 @@ export function reducer(state: GameState, action: Action): GameState {
       const next = held.includes(action.id) ? held.filter((id) => id !== action.id) : [...held, action.id];
       return { ...state, funding: { ...state.funding, held: next } };
     }
+    case 'setHeritageModule': {
+      // Only the optional module can be switched; the card comes with it.
+      if (heritageOffer(state.block, state.playerCount) !== 'optional') return state;
+      return { ...state, heritage: { enabled: action.enabled, has: action.enabled, use: false } };
+    }
+    case 'toggleHeritage':
+      return state.heritage.has ? { ...state, heritage: { ...state.heritage, use: !state.heritage.use } } : state;
     case 'setTreasury':
       return { ...state, funding: { ...state.funding, treasury: Math.max(0, Math.floor(action.treasury)) } };
     case 'clearHand':

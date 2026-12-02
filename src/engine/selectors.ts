@@ -73,11 +73,16 @@ export interface FundsBreakdown {
   total: number;
 }
 
-/** Sacrificed special buildings, each counted as 1 missing card of an incomplete set. */
+/**
+ * Sacrificed special buildings and Cultural Heritage, each counted as 1 missing card of an
+ * incomplete set.
+ */
 export interface BuildingCards {
   /** Buildings being sacrificed. */
   sacrificed: number;
-  /** How many of them found a set to join; the rest add nothing. */
+  /** Cultural Heritage is being used as well. */
+  heritage: boolean;
+  /** How many of those cards found a set to join; the rest add nothing. */
   used: number;
   /** The sets they join and how many each. */
   sets: { set: Commodity; cards: number }[];
@@ -145,7 +150,7 @@ function substitutions(state: GameState): Substitution[] {
  * The best way to add up to `count` building cards to incomplete sets being turned in. A set
  * gains more with each card added, so every split is tried (sets by number of cards).
  */
-function placeBuildingCards(deck: Map<string, Commodity>, piles: Pile[], count: number): Omit<BuildingCards, 'sacrificed'> {
+function placeBuildingCards(deck: Map<string, Commodity>, piles: Pile[], count: number): Omit<BuildingCards, 'sacrificed' | 'heritage'> {
   const open = piles.filter((p) => p.n > 0 && deck.has(p.c.id) && p.n < p.c.max);
   // best[i][r]: the most gained from sets i.. with r cards to place, and how many go to set i.
   const best: { gain: number; take: number }[][] = Array.from({ length: open.length + 1 }, () =>
@@ -190,14 +195,16 @@ function sacrificing(state: GameState): string[] {
  */
 function bestCardBonuses(state: GameState): { substitution: Substitution | null; buildingCards: BuildingCards | null } {
   const sacrificed = sacrificing(state).length;
-  if (sacrificed === 0) return { substitution: bestSubstitution(state), buildingCards: null };
+  const heritage = state.heritage.has && state.heritage.use;
+  const wildcards = sacrificed + (heritage ? 1 : 0);
+  if (wildcards === 0) return { substitution: bestSubstitution(state), buildingCards: null };
   const { deck, piles } = turnedIn(state);
   let top: { substitution: Substitution | null; buildingCards: BuildingCards; total: number } | null = null;
   for (const sub of [null, ...substitutions(state)]) {
     const adjusted = piles.map((p) => ({ c: p.c, n: p.n + (p.c.id === sub?.set.id ? 1 : 0) - (p.c.id === sub?.substitute.id ? 1 : 0) }));
-    const placed = placeBuildingCards(deck, adjusted, sacrificed);
+    const placed = placeBuildingCards(deck, adjusted, wildcards);
     const total = (sub?.gain ?? 0) + placed.gain;
-    if (!top || total > top.total) top = { substitution: sub, buildingCards: { sacrificed, ...placed }, total };
+    if (!top || total > top.total) top = { substitution: sub, buildingCards: { sacrificed, heritage, ...placed }, total };
   }
   return top!;
 }

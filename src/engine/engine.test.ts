@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BLOCKS, buildingsIn, nationsByAst, commoditiesFor, contrastRatio, nationByName, RULES, rulesFor, SPECIAL_BUILDINGS } from '../data';
 import { choiceReady, choiceTap } from './credits';
 import type { GameState } from './game';
-import { loadBuildings, loadFunding, loadGoal, loadView, newGame, PLAYER_COUNTS, playerCountLabel, reducer, zeroCredits } from './game';
+import { heritageOffer, loadBuildings, loadFunding, loadHeritage, loadGoal, loadView, newGame, PLAYER_COUNTS, playerCountLabel, reducer, zeroCredits } from './game';
 import { astStatus, bestSubstitution, buildingPoints, cost, costSummary, funds, fundsBreakdown, goalProgress, payment, potentialCities, specialAbilities, tradeCardCost, victoryPoints, visibleAdvances, worsenedCalamities } from './selectors';
 
 const adv = (s: GameState, n: string) => rulesFor(s.block).byName.get(n)!;
@@ -563,6 +563,81 @@ describe('special buildings', () => {
     expect(
       loadBuildings({ enabled: true, civ: 'atlantis', era: 'iron', owned: 'rome', controlled: ['rome', 'rome', 'nowhere'], considering: true, sacrificing: ['rome', 'hellas'] }, 'west'),
     ).toEqual({ enabled: true, civ: null, era: 'eia', owned: 'rome', controlled: ['rome'], considering: false, goal: false, sacrificing: ['rome'] });
+  });
+});
+
+describe('cultural heritage', () => {
+  const hand = (g: GameState, counts: Record<string, number>) =>
+    Object.entries(counts).reduce((s, [id, count]) => reducer(s, { type: 'setCommodity', id, count }), g);
+  const use = (g: GameState) => reducer(g, { type: 'toggleHeritage' });
+
+  it('is held from the start by the Far East at 3 and 4 players only', () => {
+    expect(newGame('fareast', 3).heritage).toEqual({ enabled: true, has: true, use: false });
+    expect(newGame('fareast', 4).heritage.has).toBe(true);
+    expect(newGame('fareast', 5).heritage.has).toBe(false);
+    expect(newGame('west', 3).heritage.has).toBe(false);
+    expect(newGame('fareast', 3, false, false).heritage.has).toBe(true);
+    expect(reducer(newGame('fareast', 5), { type: 'toggleHeritage' }).heritage.use).toBe(false);
+  });
+
+  it('is an option in The West and The East at 3 and 4 players only', () => {
+    expect(heritageOffer('west', 4)).toBe('optional');
+    expect(heritageOffer('east', 3)).toBe('optional');
+    expect(heritageOffer('west', 5)).toBeNull();
+    expect(heritageOffer('mega', 3)).toBeNull();
+    expect(newGame('west', 3, false, true).heritage).toEqual({ enabled: true, has: true, use: false });
+    expect(newGame('east', 4, false, true).heritage.has).toBe(true);
+    expect(newGame('east', 5, false, true).heritage.has).toBe(false);
+  });
+
+  it('can be switched on and off from the menu in West and East games at 3 and 4 players', () => {
+    let g = newGame('east', 3);
+    expect(g.heritage.enabled).toBe(false);
+    g = reducer(g, { type: 'setHeritageModule', enabled: true });
+    expect(g.heritage).toEqual({ enabled: true, has: true, use: false });
+    g = reducer(hand(use(g), { 'fe-silver': 1 }), { type: 'setHeritageModule', enabled: false });
+    expect(g.heritage).toEqual({ enabled: false, has: false, use: false });
+    // Not offered at 5 players, nor in The Far East, which always has it.
+    expect(reducer(newGame('west', 5), { type: 'setHeritageModule', enabled: true }).heritage.has).toBe(false);
+    expect(reducer(newGame('fareast', 3), { type: 'setHeritageModule', enabled: false }).heritage.has).toBe(true);
+  });
+
+  it('counts as one missing card of an incomplete set', () => {
+    let g = hand(newGame('fareast', 3), { 'fe-silver': 3 }); // 6 x 3 x 3
+    expect(funds(g)).toBe(54);
+    g = use(g);
+    expect(fundsBreakdown(g)).toMatchObject({ cards: 96, buildingCards: { heritage: true, used: 1, gain: 42 } });
+  });
+
+  it('adds nothing to a complete set or without a card of that set', () => {
+    const full = use(hand(newGame('fareast', 4), { 'fe-silver': 5 }));
+    expect(funds(full)).toBe(150);
+    expect(fundsBreakdown(full).buildingCards).toMatchObject({ used: 0, gain: 0 });
+    expect(funds(use(newGame('fareast', 4)))).toBe(0);
+  });
+
+  it('is discarded on buying only when it added something', () => {
+    const wasted = buy(use(newGame('fareast', 3)), 'Administrative System');
+    expect(wasted.heritage).toEqual({ enabled: true, has: true, use: true });
+    const spent = buy(use(hand(newGame('fareast', 3), { 'fe-silver': 3 })), 'Administrative System');
+    expect(spent.heritage).toEqual({ enabled: true, has: false, use: false });
+    expect(reducer(spent, { type: 'toggleHeritage' }).heritage.use).toBe(false);
+  });
+
+  it('works alongside a sacrificed building, which takes the first place', () => {
+    let g = reducer(newGame('fareast', 3), { type: 'setBuildings', buildings: { enabled: true } });
+    g = reducer(reducer(g, { type: 'toggleControl', id: 'tang' }), { type: 'toggleSacrifice', id: 'tang' });
+    g = use(hand(g, { 'fe-silver': 3 }));
+    expect(fundsBreakdown(g).buildingCards).toMatchObject({ sacrificed: 1, heritage: true, used: 2 });
+    const bought = buy(g, 'Administrative System');
+    expect(bought.heritage.has).toBe(false);
+  });
+
+  it('is loaded from a saved game, which before it counts as already used', () => {
+    expect(loadHeritage(undefined)).toEqual({ enabled: false, has: false, use: false });
+    expect(loadHeritage({ enabled: true, has: true, use: true })).toEqual({ enabled: true, has: true, use: true });
+    expect(loadHeritage({ enabled: true, has: false })).toEqual({ enabled: true, has: false, use: false });
+    expect(loadHeritage({ has: false, use: true })).toEqual({ enabled: false, has: false, use: false });
   });
 });
 

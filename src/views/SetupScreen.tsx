@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { BlockId } from '../data';
 import { BLOCKS } from '../data';
-import { startingCredits } from '../engine/game';
+import { heritageOffer, startingCredits } from '../engine/game';
 import { Segmented } from '../components/ui';
 import { useStore } from '../state/store';
 import { JoinSheet } from './SharedGameView';
@@ -13,6 +13,8 @@ export function SetupScreen({ joinCode, onJoinHandled }: { joinCode: string | nu
   const [block, setBlock] = useState<BlockId | null>(null);
   const [players, setPlayers] = useState<number | null>(null);
   const [buildings, setBuildings] = useState(false);
+  const [heritage, setHeritage] = useState(false);
+  const offerHeritage = block && players !== null && heritageOffer(block, players) === 'optional';
   const credits = players === null ? 0 : startingCredits(players);
   const counts = block ? BLOCKS[block].playerCounts : [];
 
@@ -60,6 +62,24 @@ export function SetupScreen({ joinCode, onJoinHandled }: { joinCode: string | nu
         </p>
       )}
 
+      {offerHeritage && (
+        <>
+          <h2>Cultural Heritage?</h2>
+          <Segmented<'off' | 'on'>
+            label="Cultural Heritage module"
+            value={heritage ? 'on' : 'off'}
+            onChange={(v) => setHeritage(v === 'on')}
+            options={[
+              { value: 'off', label: 'Off' },
+              { value: 'on', label: 'On' },
+            ]}
+          />
+          <p className="setup-note">
+            Optional module for 3 and 4 players: you start with a wildcard card that stands in for one missing commodity in an incomplete set.
+          </p>
+        </>
+      )}
+
       <h2>Special Buildings?</h2>
       <Segmented<'off' | 'on'>
         label="Special Buildings expansion"
@@ -77,7 +97,7 @@ export function SetupScreen({ joinCode, onJoinHandled }: { joinCode: string | nu
           type="button"
           className="btn btn-primary btn-block"
           disabled={!block || players === null}
-          onClick={() => block && players !== null && dispatch({ type: 'start', block, playerCount: players, buildings })}
+          onClick={() => block && players !== null && dispatch({ type: 'start', block, playerCount: players, buildings, heritage: !!offerHeritage && heritage })}
         >
           Start the game
         </button>
