@@ -2,7 +2,7 @@ import { execSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import react from '@vitejs/plugin-react';
 import type { Plugin } from 'vite';
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 
 /** The deployed version: semver from package.json plus the git commit it was built from. */
 function buildInfo() {
@@ -40,5 +40,7 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
+    // Claude Code keeps worktrees (whole copies of the repo) under .claude/worktrees: test this checkout only.
+    exclude: [...configDefaults.exclude, '.claude/**'],
   },
 });
