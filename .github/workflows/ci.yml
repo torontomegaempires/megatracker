@@ -9,6 +9,11 @@ jobs:
   check:
     name: Test and build
     runs-on: ubuntu-latest
+    # packages: read lets npm ci install @torontomegaempires/megagames-client from GitHub Packages.
+    # The package must give this repository read access (its settings > Manage Actions access).
+    permissions:
+      contents: read
+      packages: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -22,5 +27,7 @@ jobs:
         if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/')
         run: node scripts/check-changelog.mjs HEAD^1
       - run: npm ci
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - run: npm test
       - run: npm run build

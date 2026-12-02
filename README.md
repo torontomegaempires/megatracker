@@ -35,28 +35,43 @@ calculations — with a new interface. Group-specific enhancements will be added
   special-building VP + the 5 VP solo Late Iron Age bonus), rank and A.S.T. era.
 
 Each player's game is saved in the browser on their device (localStorage). Shared games also
-send a summary (owned Advances, cities, A.S.T. position, special buildings) to the server.
+send a summary (owned Advances, cities, A.S.T. position, special buildings) to
+[Mega Games](https://megagames.torontomegaempires.com), the group's game records site.
 
 ## Development
 
+Shared games use the Mega Games live-game API through the private package
+`@torontomegaempires/megagames-client` on GitHub Packages. Installing it needs a GitHub token with
+`read:packages` in `NODE_AUTH_TOKEN` (the committed `.npmrc` reads it from there; never put the
+token itself in a file):
+
 ```bash
+export NODE_AUTH_TOKEN=…   # or: export NODE_AUTH_TOKEN="$(gh auth token)"
 npm install
-npm run dev      # http://localhost:5173 (no shared games)
-netlify dev      # http://localhost:8888, the app plus the shared-game API
-npm test         # rules engine and API tests (Vitest)
+npm run dev      # http://localhost:5173, shared games on an in-memory mock of Mega Games
+npm test         # rules engine, offline queue and Mega Games mapping tests (Vitest)
 npm run build    # type-check and build to dist/
 ```
 
-Shared games run on a Netlify Function (`netlify/functions/games.mts`, logic in `server/`)
-backed by Neon Postgres. The function reads the database URL from `NETLIFY_DATABASE_URL`
-(set by Netlify DB) or `DATABASE_URL`, and creates its tables on first use
-(`server/schema.ts`). With `ABLY_API_KEY` set, every change is published on the game's Ably
-channel (`megatracker:game:CODE`) and phones subscribe with subscribe-only tokens from
-`/api/games/CODE/live-token`; without it, the Game tab polls every 8 seconds instead. Under
-`netlify dev` with no database URL set, games are kept in
-`.netlify/shared-games.json` instead. When a game ends, each seat's final score, cities,
-A.S.T. position, 1/3/6 VP Advance counts and building flags are stored in the same shape as the
-group website's `game_player_nation` table.
+`VITE_MEGAGAMES_URL` picks the server: unset, `npm run dev` uses the package's in-memory mock
+(games last until the page reloads, and only that tab sees them; type `megagamesOffline = true` in
+the browser console to try the offline queue) and builds use
+https://megagames.torontomegaempires.com. Set it to a URL (for example a Mega Games preview) or to
+`mock`. Netlify builds need `NODE_AUTH_TOKEN` set for every deploy context, scoped to builds.
+
+How the Game tab uses the API (`src/shared/megagames.ts`, `src/state/shared.tsx`):
+
+- The host creates a game for the edition, with room for the top of the player-count range; the
+  creator token (to end the game or remove a nation) and each seat token stay on that phone.
+- Each seat saves its snapshot in the seat's `state`, so every phone scores the table the same way
+  with `src/engine/standings.ts`; it also sends its score, cities, A.S.T. position and, for The
+  West and The East, its Advances, for Mega Games' records.
+- Saves go into an offline queue (`src/shared/outbox.ts`) kept in localStorage: they are sent in
+  order, survive a reload, and the Game tab shows how many are waiting. A save waiting behind
+  another replaces it (each holds the whole seat). Once the game has ended, saves still queued are
+  dropped and the player is told; a seat the host removed, or a game that's gone, is forgotten.
+- Changes arrive over Ably (`followGame`, subscribe-only tokens from the API); when Mega Games has
+  no Ably key, the Game tab polls every 8 seconds instead.
 
 - `src/data/` — Advance, calamity and interaction data, generated from the original
   calculator by `scripts/import-calculator-data.mjs`; `index.ts` links it into chains etc.
@@ -64,7 +79,7 @@ group website's `game_player_nation` table.
 - `src/state/` — React store and persistence.
 - `src/views/`, `src/components/` — UI.
 - `src/engine/standings.ts` — shared-game scoring, ranking and A.S.T. eras; `src/shared/` —
-  the API's types and client; `server/` and `netlify/functions/` — the API.
+  Mega Games: the API client set-up and mapping, the offline queue and live updates.
 
 Deployed on Netlify (`netlify.toml`). To save deploys on the free plan, only one thing
 deploys automatically:
@@ -75,7 +90,8 @@ deploys automatically:
   run `npm run deploy:staging`: it builds locally and publishes a draft deploy to
   https://staging--megatracker.netlify.app (never to production). It needs the Netlify CLI
   (`npm i -g netlify-cli`), `netlify login` and `netlify link` once, and uses the Branch deploys
-  environment variables, so point their `DATABASE_URL` at a Neon branch other than production's.
+  environment variables, so point their `VITE_MEGAGAMES_URL` at a Mega Games other than production's
+if games played there shouldn't land in the group's records.
 - Pull requests don't get a deploy preview by default. To get one, push a commit with
   `[preview]` in its message (for example `git commit --allow-empty -m "Build preview [preview]"`);
   Netlify skips the build otherwise. Previews use the Deploy Previews environment variables.

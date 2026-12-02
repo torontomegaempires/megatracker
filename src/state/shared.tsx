@@ -1,51 +1,73 @@
+import type { LiveGame } from '@torontomegaempires/megagames-client';
+import { isNewerView, LiveApiError, normalizeCode } from '@torontomegaempires/megagames-client';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { SeatSnapshot, SharedAstMode } from '../engine/standings';
 import { snapshotOf } from '../engine/standings';
-import type { GameView } from '../shared/api';
-import { api, ApiFailure } from '../shared/client';
 import { connectLive } from '../shared/live';
+import type { SeatSetup, TableView } from '../shared/megagames';
+import { client, EDITION, seatCap, seatUpdate, toTableView, totalWith } from '../shared/megagames';
+import type { FlushOutcome, OutboxSeat, StorageLike } from '../shared/outbox';
+import { Outbox } from '../shared/outbox';
 import { useStore } from './store';
 
-const SEAT_KEY = 'megatracker:shared';
+const SEAT_KEY = 'megatracker:seat';
+/** The last view of the game this phone saw, so standings show (and scores add up) after an offline reload. */
+const VIEW_KEY = 'megatracker:seatView';
+/** Where seats in games on Megatracker's own server were kept, before Mega Games. */
+const OLD_SEAT_KEY = 'megatracker:shared';
 const NAME_KEY = 'megatracker:playerName';
-/** How long after a change the phone waits before sending it, so a run of taps sends once. */
+/** How long after a change the phone waits before sending, so a run of taps sends once. */
 const SEND_DELAY = 800;
 const RETRY_DELAY = 10_000;
 const POLL_INTERVAL = 8_000;
 
-/** This phone's seat in a shared game: the token is what lets it update the seat. */
-export interface Seat {
-  code: string;
-  seatId: string;
-  token: string;
+/** This phone's seat in a shared game. The tokens are what let it save the seat (and, for the host, end the game). */
+export interface Seat extends OutboxSeat, SeatSetup {
   host: boolean;
 }
 
-export type SyncStatus = 'saved' | 'saving' | 'offline';
+/** `waiting`: changes are queued on this phone until the connection is back. */
+export type SyncStatus = 'synced' | 'sending' | 'waiting';
 
 interface Shared {
   seat: Seat | null;
-  view: GameView | null;
+  view: TableView | null;
   status: SyncStatus;
+  /** Changes (and a pending end of game) queued on this phone. */
+  pending: number;
+  /** The host ended the game while offline: it ends once the queue is sent. */
+  finishing: boolean;
   /** Whether standings arrive live (Ably) rather than by polling. */
   live: boolean;
   /** Something to tell the player, e.g. that the host removed them. */
   notice: string | null;
   clearNotice: () => void;
   create: (name: string, nation: string, astMode: SharedAstMode) => Promise<void>;
-  join: (code: string, name: string, nation: string, snapshot: SeatSnapshot) => Promise<GameView>;
+  /** Looks up a game to join by its code. */
+  find: (code: string) => Promise<TableView>;
+  join: (found: TableView, name: string, nation: string, snapshot: SeatSnapshot) => Promise<TableView>;
   /** Leaves the game on the server (players) and forgets it on this phone. */
   leave: () => Promise<void>;
   /** Forgets the game on this phone only. */
   forget: () => void;
   end: () => Promise<void>;
-  remove: (seatId: string) => Promise<void>;
+  remove: (seat: number) => Promise<void>;
   refresh: () => Promise<void>;
+  /** Tries the queue again now. */
+  sendNow: () => void;
+}
+
+function storage(): StorageLike | null {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage;
+  } catch {
+    return null;
+  }
 }
 
 function read<T>(key: string): T | null {
   try {
-    const raw = localStorage.getItem(key);
+    const raw = storage()?.getItem(key);
     return raw ? (JSON.parse(raw) as T) : null;
   } catch {
     return null;
@@ -54,8 +76,8 @@ function read<T>(key: string): T | null {
 
 function write(key: string, value: unknown) {
   try {
-    if (value == null) localStorage.removeItem(key);
-    else localStorage.setItem(key, JSON.stringify(value));
+    if (value == null) storage()?.removeItem(key);
+    else storage()?.setItem(key, JSON.stringify(value));
   } catch {
     // Storage unavailable: the seat lasts for this session only.
   }
@@ -75,36 +97,50 @@ export function savedPlayerName(): string {
   return read<string>(NAME_KEY) ?? '';
 }
 
+/** A message for a failed call that a player can act on. */
+export function errorText(e: unknown): string {
+  if (e instanceof LiveApiError && e.status === 0) return 'Can’t reach Mega Games. Check your connection and try again.';
+  if (e instanceof LiveApiError && e.status === 429) return 'Mega Games is busy. Try again in a moment.';
+  return e instanceof Error ? e.message : 'Something went wrong. Try again.';
+}
+
 const SharedContext = createContext<Shared | null>(null);
 
 export function SharedProvider({ children }: { children: ReactNode }) {
   const { game } = useStore();
-  const [seat, setSeatState] = useState<Seat | null>(() => read<Seat>(SEAT_KEY));
-  const [view, setView] = useState<GameView | null>(null);
-  const [status, setStatus] = useState<SyncStatus>('saved');
+  const outbox = useMemo(() => new Outbox(client, storage()), []);
+  const [seat, setSeatState] = useState<Seat | null>(() => {
+    write(OLD_SEAT_KEY, null);
+    return read<Seat>(SEAT_KEY);
+  });
+  const cached = useRef<LiveGame | null>(seat ? read<LiveGame>(VIEW_KEY) : null);
+  /** The newest game the server sent; the standings are scored from it. */
+  const [shown, setShown] = useState<LiveGame | null>(() => cached.current);
+  const [status, setStatus] = useState<SyncStatus>('synced');
+  const [pending, setPending] = useState(() => (seat ? outbox.pending(seat) : 0));
+  const [finishing, setFinishing] = useState(() => (seat ? outbox.finishing(seat) : false));
   const [notice, setNotice] = useState<string | null>(null);
-  const [retry, setRetry] = useState(0);
   const [live, setLive] = useState(false);
-  /** The snapshot the server last accepted, as JSON. */
-  const sent = useRef<string | null>(null);
-  /** When the shown view was built: an older one arriving late (poll or live) is ignored. */
-  const shownAsOf = useRef('');
+  /** The newest game the server sent: views older than it are ignored, and it scores this phone's saves. */
+  const latest = cached;
+  const seatRef = useRef(seat);
+  seatRef.current = seat;
 
-  const show = useCallback((v: GameView) => {
-    if (v.asOf < shownAsOf.current) return;
-    shownAsOf.current = v.asOf;
-    setView(v);
-  }, []);
-
-  const setSeat = useCallback((s: Seat | null) => {
-    setSeatState(s);
-    write(SEAT_KEY, s);
-    shownAsOf.current = '';
-    if (!s) {
-      setView(null);
-      sent.current = null;
-    }
-  }, []);
+  const setSeat = useCallback(
+    (s: Seat | null) => {
+      setSeatState(s);
+      seatRef.current = s;
+      write(SEAT_KEY, s);
+      latest.current = null;
+      write(VIEW_KEY, null);
+      setShown(null);
+      setPending(0);
+      setFinishing(false);
+      setStatus('synced');
+      if (!s) outbox.clear();
+    },
+    [outbox, latest],
+  );
 
   /** The seat is gone on the server (removed, or the game no longer exists). */
   const lost = useCallback(
@@ -115,21 +151,74 @@ export function SharedProvider({ children }: { children: ReactNode }) {
     [setSeat],
   );
 
-  const accept = useCallback(
-    (v: GameView, s: Seat) => {
-      if (!v.standings.some((r) => r.seatId === s.seatId)) lost(`You’re no longer in game ${s.code}: the host removed your nation.`);
-      else show(v);
+  const show = useCallback(
+    (g: LiveGame) => {
+      const s = seatRef.current;
+      if (!s || g.code !== s.code || !isNewerView(latest.current, g)) return;
+      if (!g.seats.some((x) => x.seat === s.seat)) {
+        lost(`You’re no longer in game ${s.code}: the host removed your nation.`);
+        return;
+      }
+      latest.current = g;
+      write(VIEW_KEY, g);
+      setShown(g);
     },
-    [lost, show],
+    [lost, latest],
   );
 
-  const failed = useCallback(
-    (e: unknown, s: Seat) => {
-      if (e instanceof ApiFailure && (e.status === 404 || e.status === 403)) lost(`You’re no longer in game ${s.code}.`);
-      else setStatus('offline');
+  const counts = useCallback(
+    (s: Seat) => {
+      setPending(outbox.pending(s));
+      setFinishing(outbox.finishing(s));
     },
-    [lost],
+    [outbox],
   );
+
+  const refresh = useCallback(async () => {
+    const s = seatRef.current;
+    if (!s) return;
+    try {
+      show(await client.getGame(s.code));
+    } catch (e) {
+      if (e instanceof LiveApiError && e.status === 404) lost(`Game ${s.code} no longer exists.`);
+    }
+  }, [show, lost]);
+
+  const [retry, setRetry] = useState(0);
+  const handle = useCallback(
+    (s: Seat, out: FlushOutcome) => {
+      if (seatRef.current !== s) return;
+      switch (out.kind) {
+        case 'sent':
+          if (out.game) show(out.game);
+          if (out.refused) setNotice(`Mega Games didn’t accept a change: ${out.refused}`);
+          setStatus('synced');
+          break;
+        case 'waiting':
+          setStatus('waiting');
+          setTimeout(() => setRetry((n) => n + 1), out.error.retryAfter ? out.error.retryAfter * 1000 : RETRY_DELAY);
+          break;
+        case 'ended':
+          if (out.game) show(out.game);
+          else void refresh();
+          if (out.dropped > 0) setNotice('The game ended before your last changes were sent, so they weren’t added.');
+          setStatus('synced');
+          break;
+        case 'lost':
+          lost(out.status === 404 ? `Game ${s.code} no longer exists.` : `You’re no longer in game ${s.code}: the host removed your nation.`);
+          return;
+      }
+      counts(s);
+    },
+    [show, refresh, lost, counts],
+  );
+
+  const flush = useCallback(async () => {
+    const s = seatRef.current;
+    if (!s || outbox.pending(s) === 0) return;
+    setStatus('sending');
+    handle(s, await outbox.flush(s));
+  }, [outbox, handle]);
 
   // Starting a new game on this phone leaves the shared one behind.
   useEffect(() => {
@@ -137,120 +226,130 @@ export function SharedProvider({ children }: { children: ReactNode }) {
   }, [game, seat, setSeat]);
 
   const snapshot = game ? JSON.stringify(snapshotOf(game)) : null;
+  // While the game is on, this phone's own row shows what it holds now, even before the server has it.
+  const view = useMemo(() => {
+    if (!shown) return null;
+    const mine = seat && snapshot && shown.status === 'live' ? { seat: seat.seat, snapshot: JSON.parse(snapshot) as SeatSnapshot } : undefined;
+    return toTableView(shown, mine);
+  }, [shown, seat, snapshot]);
+  const ended = view?.status === 'ended';
 
-  // Send this phone's snapshot shortly after it changes, and retry while offline.
+  // Queue a save of this seat whenever its score could have changed: a change on this phone, or a
+  // new view (another player reaching the Late Iron Age changes the solo bonus). The save is
+  // stored before it is sent, so it survives a reload; it goes out shortly after.
   useEffect(() => {
-    if (!seat || !snapshot || snapshot === sent.current) return;
-    if (view?.status === 'ended') return;
-    setStatus('saving');
-    const timer = setTimeout(
-      () => {
-        api
-          .update(seat.code, seat.seatId, seat.token, { snapshot: JSON.parse(snapshot) as SeatSnapshot })
-          .then((v) => {
-            sent.current = snapshot;
-            setStatus('saved');
-            accept(v, seat);
-          })
-          .catch((e) => {
-            if (e instanceof ApiFailure && e.status === 409) {
-              // The game has ended: nothing more to send.
-              sent.current = snapshot;
-              setStatus('saved');
-              return;
-            }
-            failed(e, seat);
-            setTimeout(() => setRetry((n) => n + 1), RETRY_DELAY);
-          });
-      },
-      retry > 0 && status === 'offline' ? 0 : SEND_DELAY,
-    );
+    if (!seat || !snapshot || ended) return;
+    const snap = JSON.parse(snapshot) as SeatSnapshot;
+    const body = seatUpdate(seat, snap, totalWith(latest.current, seat.seat, seat, snap));
+    if (!outbox.saveSeat(seat, body)) return;
+    counts(seat);
+    const timer = setTimeout(() => void flush(), SEND_DELAY);
     return () => clearTimeout(timer);
-    // `status` only picks the delay, so it isn't a dependency.
-  }, [seat, snapshot, retry, view?.status, accept, failed]);
+  }, [seat, snapshot, ended, view, outbox, counts, flush, latest]);
 
-  const refresh = useCallback(async () => {
+  // Send what is waiting: on opening the app (a reload keeps the queue), after a failed try, and
+  // when the phone says it is back online.
+  useEffect(() => {
     if (!seat) return;
-    try {
-      accept(await api.get(seat.code), seat);
-      if (status === 'offline' && snapshot === sent.current) setStatus('saved');
-    } catch (e) {
-      failed(e, seat);
-    }
-  }, [seat, accept, failed, status, snapshot]);
+    void flush();
+  }, [seat, retry, flush]);
+  useEffect(() => {
+    const online = () => void flush();
+    window.addEventListener('online', online);
+    return () => window.removeEventListener('online', online);
+  }, [flush]);
 
   const create = useCallback(
     async (name: string, nation: string, astMode: SharedAstMode) => {
       if (!game) return;
+      const setup: SeatSetup = { block: game.block, astMode, playerCount: game.playerCount };
       const snap = snapshotOf(game);
-      const grant = await api.create({ block: game.block, playerCount: game.playerCount, astMode, name, nation, snapshot: snap });
+      const body = seatUpdate(setup, snap, totalWith(null, 0, setup, snap));
+      const made = await client.createGame({
+        edition: EDITION[game.block],
+        playerCount: seatCap(game.block, game.playerCount),
+        seat: { name, nation, ...body },
+      });
+      if (made.seat === undefined || !made.seatToken) throw new Error('Mega Games made the game without your seat. Try again.');
       write(NAME_KEY, name);
-      sent.current = JSON.stringify(snap);
-      setSeat({ code: grant.game.code, seatId: grant.seatId, token: grant.token, host: true });
-      show(grant.game);
-      setStatus('saved');
+      const s: Seat = { code: made.game.code, seat: made.seat, token: made.seatToken, creatorToken: made.creatorToken, host: true, ...setup };
+      setSeat(s);
+      outbox.start(s, body);
+      show(made.game);
     },
-    [game, setSeat, show],
+    [game, setSeat, show, outbox],
   );
 
+  const find = useCallback(async (code: string) => {
+    const g = await client.getGame(normalizeCode(code));
+    const v = toTableView(g);
+    if (!v) throw new Error(`Game ${g.code} is for ${g.edition.name}, which Megatracker doesn’t track.`);
+    return v;
+  }, []);
+
   const join = useCallback(
-    async (code: string, name: string, nation: string, snap: SeatSnapshot) => {
-      const grant = await api.join(code, { name, nation, snapshot: snap });
+    async (found: TableView, name: string, nation: string, snap: SeatSnapshot) => {
+      const setup: SeatSetup = { block: found.block, astMode: found.astMode, playerCount: found.playerCount };
+      const body = seatUpdate(setup, snap, totalWith(null, 0, setup, snap));
+      const joined = await client.joinGame(found.code, { name, nation, ...body });
       write(NAME_KEY, name);
-      sent.current = JSON.stringify(snap);
-      setSeat({ code: grant.game.code, seatId: grant.seatId, token: grant.token, host: false });
-      show(grant.game);
-      setStatus('saved');
-      return grant.game;
+      const s: Seat = { code: joined.game.code, seat: joined.seat, token: joined.token, host: false, ...setup };
+      setSeat(s);
+      outbox.start(s, body);
+      show(joined.game);
+      return toTableView(joined.game) ?? found;
     },
-    [setSeat, show],
+    [setSeat, show, outbox],
   );
 
   const leave = useCallback(async () => {
     if (!seat) return;
-    if (!seat.host && view?.status !== 'ended') {
+    if (!seat.host && !ended) {
       try {
-        await api.remove(seat.code, seat.seatId, seat.token);
+        await client.removeSeat(seat.code, seat.seat, seat.token);
       } catch (e) {
-        if (!(e instanceof ApiFailure && e.status === 404)) throw e;
+        // Already gone (an earlier try worked, or the host removed the seat): nothing to undo.
+        if (!(e instanceof LiveApiError && (e.status === 404 || e.status === 403))) throw e;
       }
     }
     setSeat(null);
-  }, [seat, view?.status, setSeat]);
+  }, [seat, ended, setSeat]);
 
   const end = useCallback(async () => {
-    if (!seat) return;
-    show(await api.end(seat.code, seat.token));
-  }, [seat, show]);
+    if (!seat?.host) return;
+    outbox.finish(seat);
+    counts(seat);
+    await flush();
+  }, [seat, outbox, counts, flush]);
 
   const remove = useCallback(
-    async (seatId: string) => {
-      if (!seat) return;
-      show(await api.remove(seat.code, seatId, seat.token));
+    async (seatNo: number) => {
+      if (!seat?.creatorToken) return;
+      show(await client.removeSeat(seat.code, seatNo, seat.creatorToken));
     },
     [seat, show],
   );
 
   // Live standings over Ably while the game is on. Without it (not set up, or blocked), polling carries on.
   const code = seat?.code ?? null;
-  const ended = view?.status === 'ended';
-  const acceptRef = useRef(accept);
-  acceptRef.current = accept;
-  const refreshRef = useRef(refresh);
-  refreshRef.current = refresh;
+  const handlers = useRef({ show, lost, refresh, flush });
+  handlers.current = { show, lost, refresh, flush };
   useEffect(() => {
     if (!code || ended) return;
     let closed = false;
     let close = () => {};
     void connectLive(code, {
-      onView: (v) => {
-        const s = read<Seat>(SEAT_KEY);
-        if (s?.code === code) acceptRef.current(v, s);
+      onMessage: (m) => {
+        if (m.kind === 'abandoned') handlers.current.lost(`The host cancelled game ${code}.`);
+        else handlers.current.show(m.game);
       },
       onConnected: (connected) => {
         setLive(connected);
-        // Catch up on anything sent while the connection was down.
-        if (connected) void refreshRef.current();
+        // Catch up on anything missed while the connection was down, and send what is waiting.
+        if (connected) {
+          void handlers.current.refresh();
+          void handlers.current.flush();
+        }
       },
     }).then((stop) => {
       if (closed) stop();
@@ -265,10 +364,11 @@ export function SharedProvider({ children }: { children: ReactNode }) {
 
   const forget = useCallback(() => setSeat(null), [setSeat]);
   const clearNotice = useCallback(() => setNotice(null), []);
+  const sendNow = useCallback(() => void flush(), [flush]);
 
   const value = useMemo(
-    () => ({ seat, view, status, live, notice, clearNotice, create, join, leave, forget, end, remove, refresh }),
-    [seat, view, status, live, notice, clearNotice, create, join, leave, forget, end, remove, refresh],
+    () => ({ seat, view, status, pending, finishing, live, notice, clearNotice, create, find, join, leave, forget, end, remove, refresh, sendNow }),
+    [seat, view, status, pending, finishing, live, notice, clearNotice, create, find, join, leave, forget, end, remove, refresh, sendNow],
   );
   return <SharedContext.Provider value={value}>{children}</SharedContext.Provider>;
 }

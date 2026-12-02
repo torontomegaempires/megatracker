@@ -2312,6 +2312,12 @@ dialog.sheet::backdrop {
   color: var(--bad);
 }
 
+div.shared-sync {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .shared-error {
   font-size: 14px;
   margin: 10px 2px 0;

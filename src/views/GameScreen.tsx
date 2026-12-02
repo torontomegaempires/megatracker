@@ -32,7 +32,7 @@ const TABS: { id: Tab; label: string; icon: IconName }[] = [
 function NationButton({ onClick }: { onClick: () => void }) {
   const { game } = useGame();
   const { seat, view } = useShared();
-  const seated = seat && view?.code === seat.code ? view.standings.find((r) => r.seatId === seat.seatId)?.nation : undefined;
+  const seated = seat && view?.code === seat.code ? view.standings.find((r) => r.seat === seat.seat)?.nation : undefined;
   const chosen = game.buildings.civ ? buildingById(game.buildings.civ)?.civ : undefined;
   const nation = seated || chosen;
   const color = nation ? nationByName(nation)?.color : undefined;

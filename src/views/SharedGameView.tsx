@@ -7,14 +7,12 @@ import { AST_MAX, AST_START, LATE_IRON_AGE_POSITION, MAX_CITIES, snapshotOf } fr
 import { Icon } from '../components/Icon';
 import { Sheet } from '../components/Sheet';
 import { NationSwatch, Segmented, Stepper } from '../components/ui';
-import type { GameView, StandingView } from '../shared/api';
-import { CODE_LENGTH, normalizeCode } from '../shared/api';
-import { api } from '../shared/client';
-import { savedPlayerName, useShared, useStandingsPolling } from '../state/shared';
+import { CODE_LENGTH, NAME_MAX, normalizeCode } from '@torontomegaempires/megagames-client';
+import type { StandingView, TableView } from '../shared/megagames';
+import { errorText, savedPlayerName, useShared, useStandingsPolling } from '../state/shared';
 import { useGame, useStore } from '../state/store';
 
 const astLabel = (m: SharedAstMode) => (m === 'basic' ? 'Basic A.S.T.' : 'Expert A.S.T.');
-const errorText = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong. Try again.');
 
 /** The Game tab: create or join a shared game, then the table's standings. */
 export function SharedGameView({ joinCode, onJoinHandled }: { joinCode: string | null; onJoinHandled: () => void }) {
@@ -68,9 +66,9 @@ export function SharedGameView({ joinCode, onJoinHandled }: { joinCode: string |
   );
 }
 
-function Standings({ view }: { view: GameView }) {
+function Standings({ view }: { view: TableView }) {
   const { game, dispatch } = useGame();
-  const { seat, status, live, leave, end, remove, forget } = useShared();
+  const { seat, status, pending, finishing, live, leave, end, remove, forget, sendNow } = useShared();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const ended = view.status === 'ended';
@@ -119,24 +117,20 @@ function Standings({ view }: { view: GameView }) {
             <label>Cities on the map</label>
             <Stepper label="cities" value={game.board.cities} min={0} max={MAX_CITIES} onChange={(cities) => dispatch({ type: 'setBoard', board: { cities } })} />
           </div>
-          <p className={`shared-sync${status === 'offline' ? ' is-offline' : ''}`} role="status">
-            {status === 'saving' && 'Sending your score…'}
-            {status === 'saved' && (live ? 'Your score is shared. Standings update live.' : 'Your score is shared. Standings refresh every few seconds.')}
-            {status === 'offline' && 'Offline. Your changes will be sent when the connection is back.'}
-          </p>
+          <SyncLine status={status} pending={pending} finishing={finishing} live={live} onRetry={sendNow} />
         </div>
       )}
 
       <ol className="standings" aria-label="Standings">
         {view.standings.map((s) => (
           <StandingRow
-            key={s.seatId}
+            key={s.seat}
             row={s}
-            mine={s.seatId === seat?.seatId}
+            mine={s.seat === seat?.seat}
             onRemove={
               isHost && !ended && !s.host
                 ? () => {
-                    if (window.confirm(`Remove ${s.nation} (${s.name}) from the game?`)) void act(() => remove(s.seatId));
+                    if (window.confirm(`Remove ${s.nation} (${s.name}) from the game?`)) void act(() => remove(s.seat));
                   }
                 : undefined
             }
@@ -159,7 +153,7 @@ function Standings({ view }: { view: GameView }) {
           <button
             type="button"
             className="btn btn-block btn-danger"
-            disabled={busy}
+            disabled={busy || finishing}
             onClick={() => {
               if (window.confirm('End the game for everyone? The final standings are saved and no one can change their score after this.'))
                 void act(end);
@@ -182,6 +176,46 @@ function Standings({ view }: { view: GameView }) {
         )}
       </div>
     </>
+  );
+}
+
+/** Whether this phone's changes have reached Mega Games, or how many are waiting on the phone. */
+function SyncLine({
+  status,
+  pending,
+  finishing,
+  live,
+  onRetry,
+}: {
+  status: 'synced' | 'sending' | 'waiting';
+  pending: number;
+  finishing: boolean;
+  live: boolean;
+  onRetry: () => void;
+}) {
+  const changes = pending - (finishing ? 1 : 0);
+  if (status === 'waiting') {
+    const queued = changes === 1 ? 'Your latest change is' : changes > 1 ? `${changes} changes are` : null;
+    return (
+      <div className="shared-sync is-offline" role="status">
+        <span className="grow">
+          {queued ? `Offline. ${queued} saved on this phone and will be sent in order when the connection is back.` : 'Offline.'}
+          {finishing && ' The game ends once this phone reaches Mega Games.'}
+        </span>
+        <button type="button" className="btn btn-quiet" onClick={onRetry}>
+          Try now
+        </button>
+      </div>
+    );
+  }
+  return (
+    <p className="shared-sync" role="status">
+      {status === 'sending' || pending > 0
+        ? 'Sending your score…'
+        : live
+          ? 'Your score is shared. Standings update live.'
+          : 'Your score is shared. Standings refresh every few seconds.'}
+    </p>
   );
 }
 
@@ -278,11 +312,11 @@ function PlayerFields({
     <>
       <div className="field stack">
         <label htmlFor={`${id}-name`}>Your name</label>
-        <input id={`${id}-name`} value={name} maxLength={30} autoComplete="nickname" onChange={(e) => setName(e.target.value)} />
+        <input id={`${id}-name`} value={name} maxLength={NAME_MAX} autoComplete="nickname" onChange={(e) => setName(e.target.value)} />
       </div>
       <div className="field stack">
         <label htmlFor={`${id}-nation`}>Your nation</label>
-        <input id={`${id}-nation`} value={nation} maxLength={30} list={`${id}-nations`} autoComplete="off" onChange={(e) => setNation(e.target.value)} />
+        <input id={`${id}-nation`} value={nation} maxLength={NAME_MAX} list={`${id}-nations`} autoComplete="off" onChange={(e) => setNation(e.target.value)} />
         <datalist id={`${id}-nations`}>
           {options.map((n) => (
             <option key={n} value={n} />
@@ -365,9 +399,9 @@ function CreateSheet({ onClose }: { onClose: () => void }) {
 /** Join a game by its code. Used on the Game tab and on the setup screen (where there is no game yet). */
 export function JoinSheet({ initialCode, onClose }: { initialCode: string; onClose: () => void }) {
   const { game, dispatch } = useStore();
-  const { join } = useShared();
+  const { find: findGame, join } = useShared();
   const [code, setCode] = useState(normalizeCode(initialCode));
-  const [found, setFound] = useState<GameView | null>(null);
+  const [found, setFound] = useState<TableView | null>(null);
   const [name, setName] = useState(savedPlayerName);
   const [nation, setNation] = useState(() => defaultNation(game));
   const [busy, setBusy] = useState(false);
@@ -379,7 +413,7 @@ export function JoinSheet({ initialCode, onClose }: { initialCode: string; onClo
     setBusy(true);
     setError(null);
     try {
-      const v = await api.get(code);
+      const v = await findGame(code);
       if (v.status === 'ended') setError(`Game ${v.code} has ended.`);
       else setFound(v);
     } catch (e) {
@@ -398,7 +432,7 @@ export function JoinSheet({ initialCode, onClose }: { initialCode: string; onClo
     const fresh = !game || differentBlock;
     try {
       const snapshot = fresh ? snapshotOf(newGame(found.block, found.playerCount)) : snapshotOf(game);
-      const v = await join(found.code, name.trim(), nation.trim(), snapshot);
+      const v = await join(found, name.trim(), nation.trim(), snapshot);
       if (fresh) dispatch({ type: 'start', block: v.block, playerCount: v.playerCount });
       dispatch({ type: 'setView', view: { ast: v.astMode } });
       onClose();
