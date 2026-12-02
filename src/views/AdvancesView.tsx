@@ -42,11 +42,11 @@ function cardBonuses(a: Advance): CardBonus[] {
   const x = a.extraCredit;
   if (x === '10for40')
     return [
-      { kind: 'bonus-rainbow', text: '+40', label: '40 credits of your choice of colors' },
+      { kind: 'bonus-rainbow', text: '40', label: '40 credits of your choice of colors' },
       { kind: 'bonus-rainbow', text: '-10', label: 'Give up 10 credits of one color' },
     ];
   if (typeof x === 'number' && x !== 0)
-    return [{ kind: 'bonus-rainbow', text: `+${Math.abs(x)}`, label: `${Math.abs(x)} credits of your choice of colors` }];
+    return [{ kind: 'bonus-rainbow', text: `${Math.abs(x)}`, label: `${Math.abs(x)} credits of your choice of colors` }];
   return [];
 }
 

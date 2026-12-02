@@ -14,6 +14,10 @@ The live version shows in the app (Menu, and About) and at `/version.json` on th
 
 - Cultural Heritage: in The Far East at 3 and 4 players you start with the Cultural Heritage card. On the Trade tab, tap "Use it this turn" to count it as one missing card of an incomplete commodity set, up to that set's maximum. It is discarded when you buy. The West and The East offer it as an optional module at 3 and 4 players, chosen when you start the game or later in the menu.
 
+### Changed
+
+- Bonus credits on Advance cards no longer show a + sign; the - signs stay.
+
 ## [0.9.1] - 2026-11-29
 
 ### Fixed
