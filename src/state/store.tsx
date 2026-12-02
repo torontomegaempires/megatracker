@@ -2,14 +2,14 @@ import { createContext, useContext, useEffect, useMemo, useReducer, type ReactNo
 import type { BlockId } from '../data';
 import { BLOCKS } from '../data';
 import type { Action, GameState } from '../engine/game';
-import { loadBuildings, loadFunding, loadGoal, loadView, newGame, reducer as gameReducer } from '../engine/game';
+import { loadBuildings, loadFunding, loadGoal, loadHeritage, loadView, newGame, reducer as gameReducer } from '../engine/game';
 
 const STORAGE_KEY = 'megatracker:game';
 
-type RootAction = Action | { type: 'start'; block: BlockId; playerCount: number; buildings?: boolean } | { type: 'reset' };
+type RootAction = Action | { type: 'start'; block: BlockId; playerCount: number; buildings?: boolean; heritage?: boolean } | { type: 'reset' };
 
 function rootReducer(state: GameState | null, action: RootAction): GameState | null {
-  if (action.type === 'start') return newGame(action.block, action.playerCount, action.buildings);
+  if (action.type === 'start') return newGame(action.block, action.playerCount, action.buildings, action.heritage);
   if (action.type === 'reset') return null;
   if (!state) return state;
   return gameReducer(state, action);
@@ -30,6 +30,7 @@ function load(): GameState | null {
       goal: loadGoal(data.goal, data.block),
       board: { ...fresh.board, ...data.board },
       funding: loadFunding(data.funding),
+      heritage: loadHeritage(data.heritage),
       buildings: loadBuildings(data.buildings, data.block),
     };
   } catch {

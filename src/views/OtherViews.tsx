@@ -116,6 +116,7 @@ export function TradeView({ focusHand, onFocused }: { focusHand?: boolean; onFoc
       <FundsSummary />
       <TreasuryInput />
       <HandList />
+      <HeritageCard />
       <BuildingSacrifice />
       <CommodityPicker />
     </>
@@ -195,13 +196,22 @@ function FundsSummary() {
         {f.buildingCards && f.buildingCards.used > 0 && (
           <>
             <br />
-            Sacrificing {f.buildingCards.used === 1 ? '1 building' : `${f.buildingCards.used} buildings`} as{' '}
-            {f.buildingCards.sets.map((s) => `${s.cards} ${s.set.name}`).join(' and ')} adds {f.buildingCards.gain}
+            {wildcardSources(f.buildingCards)} as {f.buildingCards.sets.map((s) => `${s.cards} ${s.set.name}`).join(' and ')} adds{' '}
+            {f.buildingCards.gain}
           </>
         )}
       </div>
     </div>
   );
+}
+
+/** What is being counted as missing cards: sacrificed buildings, Cultural Heritage, or both. */
+function wildcardSources({ sacrificed, heritage, used }: { sacrificed: number; heritage: boolean; used: number }): string {
+  const buildings = Math.min(sacrificed, used);
+  const parts = [];
+  if (heritage && used > sacrificed) parts.push('Cultural Heritage');
+  if (buildings > 0) parts.push(buildings === 1 ? '1 building' : `${buildings} buildings`);
+  return `${buildings > 0 ? 'Sacrificing ' : 'Using '}${parts.join(' and ')}`;
 }
 
 function TreasuryInput() {
@@ -264,7 +274,7 @@ function HandList() {
                   {isHeld ? 'Kept · ' : ''}worth <b className="num">{setValue(c.value, counted)}</b>
                   {sub?.set.id === c.id && <> +1 {sub.substitute.name}</>}
                   {sub?.substitute.id === c.id && <> · 1 as {sub.set.name}</>}
-                  {fromBuildings > 0 && <> +{fromBuildings === 1 ? '1 building' : `${fromBuildings} buildings`}</>}
+                  {fromBuildings > 0 && <> +{fromBuildings === 1 ? '1 wildcard' : `${fromBuildings} wildcards`}</>}
                 </span>
               </span>
               <Stepper label={`${c.name} cards`} value={n} min={0} max={Math.max(c.max, n)} onChange={(count) => dispatch({ type: 'setCommodity', id: c.id, count })} />
@@ -290,13 +300,39 @@ function HandList() {
   );
 }
 
+/** The Far East's Cultural Heritage card: a wildcard for one missing card of an incomplete set. */
+function HeritageCard() {
+  const { game, dispatch } = useGame();
+  if (!game.heritage.has) return null;
+  const cards = fundsBreakdown(game).buildingCards;
+  const wasted = game.heritage.use && cards && cards.used < cards.sacrificed + 1;
+  return (
+    <div className="panel picker">
+      <h4 className="picker-head">Cultural Heritage</h4>
+      <p className="muted" style={{ fontSize: 13, margin: '0 0 8px' }}>
+        Counts as 1 missing card of an incomplete set you turn in, up to the set's most cards. It is discarded when you buy.
+      </p>
+      <div className="chips">
+        <button type="button" className="chip" aria-pressed={game.heritage.use} onClick={() => dispatch({ type: 'toggleHeritage' })}>
+          Use it this turn
+        </button>
+      </div>
+      {wasted && (
+        <p className="bad" style={{ fontSize: 13, marginTop: 8 }}>
+          No incomplete set to add to. Nothing is gained, and you keep the card.
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** Controlled special buildings to sacrifice as commodity cards with this purchase. */
 function BuildingSacrifice() {
   const { game, dispatch } = useGame();
   if (!buildingsOn(game) || game.buildings.controlled.length === 0) return null;
   const { controlled, sacrificing } = game.buildings;
   const cards = fundsBreakdown(game).buildingCards;
-  const unused = cards ? cards.sacrificed - cards.used : 0;
+  const unused = cards ? cards.sacrificed + (cards.heritage ? 1 : 0) - cards.used : 0;
   return (
     <div className="panel picker">
       <h4 className="picker-head">Sacrifice special buildings</h4>
