@@ -10,6 +10,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
+    "deploy:staging": "netlify deploy --build --context branch-deploy --alias staging --message \"Staging deploy\"",
     "test": "vitest run",
     "typecheck": "tsc -b",
     "release:patch": "node scripts/release.mjs patch",

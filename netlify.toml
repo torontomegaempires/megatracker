@@ -13,10 +13,17 @@
   framework = "#custom"
   autoLaunch = false
 
-# Deploy previews are opt-in, to save deploys on the free plan: a pull request only gets one
-# when its latest commit message contains [preview]. Netlify skips the build when this exits 0.
+# To save deploys on the free plan, only the `production` branch deploys automatically.
+# Netlify skips a build when the ignore command exits 0.
+#
+# Deploy previews are opt-in: a pull request only gets one when its latest commit message
+# contains [preview].
 [context.deploy-preview]
   ignore = "! git log -1 --pretty=%B $COMMIT_REF | grep -qi '\\[preview\\]'"
+
+# Branch deploys (including `main`, the old staging site) never build.
+[context.branch-deploy]
+  ignore = "exit 0"
 
 # Single-page app: serve index.html for any unknown path.
 [[redirects]]

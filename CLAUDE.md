@@ -15,9 +15,12 @@ are blocked.
 4. Push the branch and open the pull request with `gh pr create`. Never commit to `main` or
    push to it directly.
 
-Merging to `main` deploys the staging site (https://main--megatracker.netlify.app), not the
-live one. Players only get changes when a release merges and the Tag release workflow moves the
-`production` branch. Never push to `production` yourself.
+Merging to `main` does not deploy anything (Netlify deploys are limited on the free plan).
+Players only get changes when a release merges and the Tag release workflow moves the
+`production` branch. Never push to `production` yourself. `npm run deploy:staging` publishes the
+checked-out code to https://staging--megatracker.netlify.app for trying it before a release; run
+it only when the user asks. A pull request only gets a Netlify
+deploy preview if its latest commit message contains `[preview]`.
 
 A pull request can only merge once it is up to date with `main` and the **Test and build**
 check passes.

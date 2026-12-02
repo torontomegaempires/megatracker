@@ -66,17 +66,19 @@ group website's `game_player_nation` table.
 - `src/engine/standings.ts` — shared-game scoring, ranking and A.S.T. eras; `src/shared/` —
   the API's types and client; `server/` and `netlify/functions/` — the API.
 
-Deployed on Netlify (`netlify.toml`) from two branches:
+Deployed on Netlify (`netlify.toml`). To save deploys on the free plan, only one thing
+deploys automatically:
 
 - `production` deploys https://megatracker.torontomegaempires.com. It only moves when a release
   merges, so players see new features once they are released.
-- `main` deploys the staging site, https://main--megatracker.netlify.app, as soon as a pull
-  request merges. Use it to try changes before releasing them. It uses Netlify's Branch deploys
-  environment variables, so point its `DATABASE_URL` at a Neon branch other than production's.
-
-Pull requests don't get a deploy preview by default, to save Netlify deploys. To get one, push
-a commit with `[preview]` in its message (for example
-`git commit --allow-empty -m "Build preview [preview]"`); Netlify skips the build otherwise.
+- Merging to `main` does not deploy. To try the current branch on a real site before a release,
+  run `npm run deploy:staging`: it builds locally and publishes a draft deploy to
+  https://staging--megatracker.netlify.app (never to production). It needs the Netlify CLI
+  (`npm i -g netlify-cli`), `netlify login` and `netlify link` once, and uses the Branch deploys
+  environment variables, so point their `DATABASE_URL` at a Neon branch other than production's.
+- Pull requests don't get a deploy preview by default. To get one, push a commit with
+  `[preview]` in its message (for example `git commit --allow-empty -m "Build preview [preview]"`);
+  Netlify skips the build otherwise. Previews use the Deploy Previews environment variables.
 
 ## Versions and releases
 
@@ -90,7 +92,7 @@ Megatracker uses [semantic versioning](https://semver.org/); the version lives i
 
 `main` is protected: every change goes through a pull request. Before it can merge, the
 branch must be up to date with `main` and the **Test and build** check (tests, type check
-and production build) must pass. Merging deploys to the staging site, not to players.
+and production build) must pass. Merging does not deploy anything; players only get changes when a release is cut.
 
 1. `git fetch origin`, then branch from `origin/main`. Make the change, and add a line under
    `[Unreleased]` in `CHANGELOG.md` if players will notice it.
