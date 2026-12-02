@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import { BLOCKS, buildingById, COLOR_NAMES, COLORS, ERAS, nationByName } from '../data';
 import type { AstMode } from '../engine/game';
+import { heritageOffer } from '../engine/game';
 import { astStatus, buildingsOn, costSummary, specialAbilities, victoryPoints } from '../engine/selectors';
 import { GitHubIcon, Icon, type IconName } from '../components/Icon';
 import { Sheet } from '../components/Sheet';
@@ -228,6 +229,27 @@ function MenuSheet({ onClose, onAbout }: { onClose: () => void; onAbout: () => v
             : 'Adds special buildings and their VP to the Cities tab, and their price to your purchase.'}
         </p>
       </div>
+      {heritageOffer(game.block, game.playerCount) === 'optional' && (
+        <div className="section">
+          <h3>The Cultural Heritage module</h3>
+          <Segmented<'off' | 'on'>
+            label="Cultural Heritage module"
+            value={game.heritage.enabled ? 'on' : 'off'}
+            onChange={(v) => dispatch({ type: 'setHeritageModule', enabled: v === 'on' })}
+            options={[
+              { value: 'off', label: 'Off' },
+              { value: 'on', label: 'On' },
+            ]}
+          />
+          <p className="muted" style={{ fontSize: 13, marginTop: 6 }}>
+            {game.heritage.enabled
+              ? game.heritage.has
+                ? 'You hold the card. Use it from the Trade tab.'
+                : 'Your card is spent. Switch Off then On to take it back.'
+              : 'For 3 and 4 players: a wildcard card that stands in for one missing commodity in an incomplete set.'}
+          </p>
+        </div>
+      )}
       <div className="section">
         <h3>Appearance</h3>
         <Segmented<Theme>
