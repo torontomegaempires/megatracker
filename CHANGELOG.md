@@ -10,6 +10,10 @@ The live version shows in the app (Menu, and About) and at `/version.json` on th
 
 ## [Unreleased]
 
+### Changed
+
+- Bonus credits on Advance cards no longer show a + sign; the - signs stay.
+
 ## [0.9.1] - 2026-11-29
 
 ### Fixed
