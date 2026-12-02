@@ -10,6 +10,8 @@ The live version shows in the app (Menu, and About) and at `/version.json` on th
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-02
+
 ### Changed
 
 - Shared games now run on Mega Games, the group's game records site, so finished games can go straight into the group's records. Games started before this version can't be continued: start a new shared game after updating.
