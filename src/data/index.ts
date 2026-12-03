@@ -12,8 +12,11 @@ export * from './types';
 export * from './commodities';
 export * from './buildings';
 
-/** The game being played. Mega Empires is The West and The East together, for 10 or more players. */
-export type BlockId = 'west' | 'east' | 'fareast' | 'mega';
+/**
+ * The game being played. Mega Empires is The West and The East together, for 10 or more players.
+ * The Far East comes in a North and a South box, each a game on its own or the two together.
+ */
+export type BlockId = 'west' | 'east' | 'fareast' | 'fenorth' | 'fesouth' | 'mega';
 export type RuleSet = 'we' | 'fe';
 
 /**
@@ -31,6 +34,9 @@ export interface Block {
   mark: string;
   rules: RuleSet;
   playerCounts: PlayerCount[];
+  /** A box of a bigger game: chosen on the start screen under that game, by its `part` name. */
+  partOf?: BlockId;
+  part?: string;
 }
 
 const pc = (value: number, label = String(value)): PlayerCount => ({ value, label });
@@ -40,7 +46,9 @@ export const BLOCKS: Record<BlockId, Block> = {
   east: { name: 'The East', mark: 'E', rules: 'we', playerCounts: [pc(3), pc(4), pc(5), pc(6), pc(7, '7–8'), pc(9)] },
   // The Far East adds its extra commodity sets at 9–11 players and a census board for 6–11.
   // 6–8 is saved as 6, so the whole range starts with 6 players' 5 credits (a group decision).
-  fareast: { name: 'The Far East', mark: 'FE', rules: 'fe', playerCounts: [pc(3), pc(4), pc(5), pc(6, '6–8'), pc(9, '9–11')] },
+  fareast: { name: 'The Far East', mark: 'FE', rules: 'fe', playerCounts: [pc(3), pc(4), pc(5), pc(6, '6–8'), pc(9, '9–11')], part: 'Both' },
+  fenorth: { name: 'The Far East – North', mark: 'FE', rules: 'fe', playerCounts: [pc(3), pc(4), pc(5)], partOf: 'fareast', part: 'North' },
+  fesouth: { name: 'The Far East – South', mark: 'FE', rules: 'fe', playerCounts: [pc(3), pc(4), pc(5)], partOf: 'fareast', part: 'South' },
   mega: { name: 'Mega Empires', mark: 'ME', rules: 'we', playerCounts: [pc(10, '10–11'), pc(12), pc(13, '13–14'), pc(15, '15–18')] },
 };
 
@@ -168,16 +176,33 @@ export const RULES: Record<RuleSet, RuleData> = {
   fe: build('fe', advancesFarEast, calamitiesFarEast),
 };
 
+/** The games chosen on the start screen; each box of a bigger game is chosen under it. */
+export const TOP_BLOCKS = (Object.keys(BLOCKS) as BlockId[]).filter((id) => !BLOCKS[id].partOf);
+
+/** A game and its boxes, in order: just the game itself when it has none. */
+export function blockParts(id: BlockId): BlockId[] {
+  return [id, ...(Object.keys(BLOCKS) as BlockId[]).filter((b) => BLOCKS[b].partOf === id)];
+}
+
+/**
+ * Whether two games are one for a shared game: the same, or a box and the game it's part of
+ * (a shared Far East game can be tracked as its North or South box).
+ */
+export function sameGame(a: BlockId, b: BlockId): boolean {
+  return a === b || BLOCKS[a].partOf === b || BLOCKS[b].partOf === a;
+}
+
 /**
  * The nations (and so the special buildings) in this game. The West has the nine odd A.S.T.
  * numbers and The East the nine even ones; Mega Empires has all eighteen. The Far East has no
- * Tibet.
+ * Tibet. Which nations come in the North and South boxes isn't published yet, so each offers
+ * all of The Far East's.
  */
 export function buildingsIn(block: BlockId): SpecialBuilding[] {
   const all = buildingsFor(BLOCKS[block].rules);
   if (block === 'west') return all.filter((b) => b.ast % 2 === 1);
   if (block === 'east') return all.filter((b) => b.ast % 2 === 0);
-  if (block === 'fareast') return all.filter((b) => b.id !== 'tibet');
+  if (BLOCKS[block].rules === 'fe') return all.filter((b) => b.id !== 'tibet');
   return all;
 }
 

@@ -187,8 +187,9 @@ export function commodityById(id: string): Commodity | undefined {
 
 /** Commodities in this game's deck, by value. */
 export function commoditiesFor(block: BlockId, playerCount: number): Commodity[] {
-  if (block === 'fareast') {
-    // The Far East adds its extra sets with 9-11 players; its table stops at 11.
+  if (block === 'fareast' || block === 'fenorth' || block === 'fesouth') {
+    // The Far East adds its extra sets with 9-11 players; its table stops at 11. North and South
+    // on their own are for 3-5 players.
     const extra = playerCount === 0 || playerCount >= 9;
     return extra ? [...FAR_EAST, ...FAR_EAST_ADDITIONAL].sort((a, b) => a.value - b.value) : FAR_EAST;
   }

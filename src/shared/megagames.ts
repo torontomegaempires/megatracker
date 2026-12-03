@@ -58,14 +58,20 @@ export const client: LiveClient = createLiveClient({
   fetch: USE_MOCK ? mockFetch : (input, init) => fetch(input, init),
 });
 
-/** Mega Games' edition slug for each of Megatracker's games. */
+/**
+ * Mega Games' edition slug for each of Megatracker's games. Mega Games has no editions yet for
+ * The Far East's North and South boxes, so their shared games are The Far East's, which plays by
+ * the same rules and cards for 3–5 players.
+ */
 export const EDITION: Record<BlockId, string> = {
   west: 'the-west',
   east: 'the-east',
   fareast: 'the-far-east',
+  fenorth: 'the-far-east',
+  fesouth: 'the-far-east',
   mega: 'mega-empires',
 };
-const BLOCK_OF = Object.fromEntries(Object.entries(EDITION).map(([b, e]) => [e, b])) as Record<string, BlockId>;
+const BLOCK_OF: Record<string, BlockId> = { 'the-west': 'west', 'the-east': 'east', 'the-far-east': 'fareast', 'mega-empires': 'mega' };
 export const blockOfEdition = (slug: string): BlockId | null => BLOCK_OF[slug] ?? null;
 
 /** Editions whose Advances Mega Games knows; for the others a seat sends no Advance list. */
@@ -78,7 +84,7 @@ export const advanceSlug = (name: string) =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '');
 
-const MAX_PLAYERS: Record<BlockId, number> = { west: 9, east: 9, fareast: 11, mega: 18 };
+const MAX_PLAYERS: Record<BlockId, number> = { west: 9, east: 9, fareast: 11, fenorth: 5, fesouth: 5, mega: 18 };
 
 /**
  * The most seats a game may take. Megatracker saves a player-count range by its lowest count

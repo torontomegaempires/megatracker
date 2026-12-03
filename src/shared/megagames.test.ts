@@ -6,7 +6,7 @@ import { BLOCKS, RULES } from '../data';
 import type { SeatSnapshot } from '../engine/standings';
 import { standings } from '../engine/standings';
 import type { SeatSetup } from './megagames';
-import { advanceSlug, claimUrl, EDITION, gamePageUrl, playerCountOf, seatCap, seatUpdate, toTableView, totalWith } from './megagames';
+import { advanceSlug, blockOfEdition, claimUrl, EDITION, gamePageUrl, playerCountOf, seatCap, seatUpdate, toTableView, totalWith } from './megagames';
 
 const snap = (over: Partial<SeatSnapshot> = {}): SeatSnapshot => ({ owned: [], cities: 0, astPosition: 1, buildings: null, ...over });
 const west: SeatSetup = { block: 'west', astMode: 'expert', playerCount: 7 };
@@ -22,7 +22,14 @@ describe('Mega Games mapping', () => {
     }
     expect(seatCap('west', 7)).toBe(8);
     expect(seatCap('fareast', 9)).toBe(11);
+    expect(seatCap('fenorth', 5)).toBe(5);
     expect(seatCap('mega', 15)).toBe(18);
+  });
+
+  it('shares a North or South game as The Far East, which reads back as The Far East', () => {
+    expect(EDITION.fenorth).toBe('the-far-east');
+    expect(EDITION.fesouth).toBe('the-far-east');
+    expect(blockOfEdition('the-far-east')).toBe('fareast');
   });
 
   it('turns every Advance name into a slug Mega Games accepts', () => {

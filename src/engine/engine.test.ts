@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BLOCKS, buildingsIn, nationsByAst, commoditiesFor, contrastRatio, nationByName, RULES, rulesFor, SPECIAL_BUILDINGS } from '../data';
+import { BLOCKS, blockParts, buildingsIn, nationsByAst, commoditiesFor, contrastRatio, nationByName, RULES, rulesFor, sameGame, SPECIAL_BUILDINGS, TOP_BLOCKS } from '../data';
 import { choiceReady, choiceTap } from './credits';
 import type { GameState } from './game';
 import { heritageOffer, loadBuildings, loadFunding, loadHeritage, loadGoal, loadView, newGame, PLAYER_COUNTS, playerCountLabel, reducer, zeroCredits } from './game';
@@ -53,11 +53,30 @@ describe('setup', () => {
     expect(labels('east')).toEqual(labels('west'));
     expect(labels('fareast')).toEqual(['3', '4', '5', '6–8', '9–11']);
     expect(labels('mega')).toEqual(['10–11', '12', '13–14', '15–18']);
+    expect(labels('fenorth')).toEqual(['3', '4', '5']);
+    expect(labels('fesouth')).toEqual(['3', '4', '5']);
     // Every choice is one the shared game server accepts.
     for (const b of Object.values(BLOCKS)) for (const p of b.playerCounts) expect(PLAYER_COUNTS.some((x) => x.value === p.value)).toBe(true);
     expect(playerCountLabel('fareast', 6)).toBe('6–8');
     expect(playerCountLabel('west', 6)).toBe('6');
     expect(playerCountLabel('west', 13)).toBe('13–14'); // games saved before Mega Empires was its own choice
+  });
+
+  it('plays The Far East’s North and South boxes by The Far East’s rules', () => {
+    expect(TOP_BLOCKS).toEqual(['west', 'east', 'fareast', 'mega']);
+    expect(blockParts('fareast')).toEqual(['fareast', 'fenorth', 'fesouth']);
+    expect(blockParts('west')).toEqual(['west']);
+    for (const box of ['fenorth', 'fesouth'] as const) {
+      expect(rulesFor(box)).toBe(RULES.fe);
+      expect(commoditiesFor(box, 5)).toEqual(commoditiesFor('fareast', 5));
+      expect(buildingsIn(box)).toEqual(buildingsIn('fareast'));
+      expect(heritageOffer(box, 3)).toBe('always');
+      expect(newGame(box, 4).heritage.has).toBe(true);
+      expect(heritageOffer(box, 5)).toBeNull();
+      expect(sameGame(box, 'fareast')).toBe(true);
+    }
+    expect(sameGame('fenorth', 'fesouth')).toBe(false);
+    expect(sameGame('west', 'east')).toBe(false);
   });
 
   it('can start with the Special Buildings expansion on', () => {

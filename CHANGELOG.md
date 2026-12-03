@@ -10,6 +10,10 @@ The live version shows in the app (Menu, and About) and at `/version.json` on th
 
 ## [Unreleased]
 
+### Added
+
+- The Far East – North and The Far East – South, for 3 to 5 players each: choose The Far East, then North, South or both.
+
 ## [0.12.0] - 2026-12-02
 
 ### Added

@@ -31,12 +31,12 @@ export interface Heritage {
 }
 
 /**
- * Cultural Heritage is only for 3 and 4 player games. The Far East always has it; The West and
+ * Cultural Heritage is only for 3 and 4 player games. The Far East (either box) always has it; The West and
  * The East offer it as an optional module.
  */
 export function heritageOffer(block: BlockId, playerCount: number): 'always' | 'optional' | null {
   if (playerCount !== 3 && playerCount !== 4) return null;
-  if (block === 'fareast') return 'always';
+  if (BLOCKS[block].rules === 'fe') return 'always';
   return block === 'west' || block === 'east' ? 'optional' : null;
 }
 

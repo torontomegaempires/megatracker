@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { BLOCKS, buildingById, buildingsIn } from '../data';
+import { BLOCKS, buildingById, buildingsIn, sameGame } from '../data';
 import type { GameState } from '../engine/game';
 import { newGame, playerCountLabel } from '../engine/game';
 import type { SharedAstMode } from '../engine/standings';
@@ -112,7 +112,7 @@ function Standings({ view }: { view: TableView }) {
       <p className="shared-meta muted">
         {BLOCKS[view.block].name} · {playerCountLabel(view.block, view.playerCount)} players · {astLabel(view.astMode)}
         {view.playedOn && ` · ${playedLabel(view.playedOn)}`}
-        {view.block !== game.block && ` · This phone is tracking ${BLOCKS[game.block].name}`}
+        {!sameGame(view.block, game.block) && ` · This phone is tracking ${BLOCKS[game.block].name}`}
       </p>
       <RecordLine view={view} />
 
@@ -570,7 +570,7 @@ export function JoinSheet({ initialCode, onJoined, onClose }: { initialCode: str
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const codeId = useId();
-  const differentBlock = !!game && !!found && found.block !== game.block;
+  const differentBlock = !!game && !!found && !sameGame(found.block, game.block);
 
   const find = async () => {
     setBusy(true);
