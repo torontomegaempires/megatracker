@@ -110,6 +110,7 @@ export function TradeView({ focusHand, onFocused }: { focusHand?: boolean; onFoc
       <div className="page-head">
         <h2>Trade</h2>
       </div>
+      <TradeStacks />
       <h3 className="group-head" id="hand" ref={handRef}>
         Your hand
       </h3>
@@ -119,7 +120,6 @@ export function TradeView({ focusHand, onFocused }: { focusHand?: boolean; onFoc
       <HeritageCard />
       <BuildingSacrifice />
       <CommodityPicker />
-      <TradeStacks />
     </>
   );
 }
@@ -131,9 +131,7 @@ function TradeStacks() {
   const literature = rulesFor(game.block).rules === 'fe' && game.owned.includes('Literature');
   return (
     <>
-      <div className="page-head page-head-later">
-        <h2>Extra trade cards</h2>
-      </div>
+      <h3 className="group-head">Extra trade cards</h3>
       <p className="muted" style={{ margin: '0 2px 8px', fontSize: 14 }}>
         After all players have drawn trade cards, you may buy more from these stacks, paying from your treasury ({game.funding.treasury}).
       </p>
