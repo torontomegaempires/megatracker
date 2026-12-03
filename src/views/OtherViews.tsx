@@ -1,3 +1,4 @@
+import { handLimit } from '../engine/spend';
 import { useEffect, useRef, useState } from 'react';
 import type { Commodity } from '../data';
 import { buildingById, commoditiesFor, commodityById, rulesFor, setValue } from '../data';
@@ -238,9 +239,6 @@ function TreasuryInput() {
   );
 }
 
-/** Commodity cards can be kept after buying Advances up to this many. */
-const HAND_LIMIT = 8;
-
 function HandList() {
   const { game, dispatch } = useGame();
   const { hand, held } = game.funding;
@@ -288,8 +286,8 @@ function HandList() {
       <div className="hand-foot">
         <span className="muted">
           Keep a set for next turn; it won't count toward funds.
-          {f.heldCards > HAND_LIMIT && (
-            <strong className="bad"> You can keep only {HAND_LIMIT} commodity cards after buying.</strong>
+          {f.heldCards > handLimit(game) && (
+            <strong className="bad"> You can keep only {handLimit(game)} commodity cards after buying.</strong>
           )}
         </span>
         <button type="button" className="btn btn-quiet" onClick={() => dispatch({ type: 'clearHand' })}>
@@ -310,7 +308,7 @@ function HeritageCard() {
     <div className="panel picker">
       <h4 className="picker-head">Cultural Heritage</h4>
       <p className="muted" style={{ fontSize: 13, margin: '0 0 8px' }}>
-        Counts as 1 missing card of an incomplete set you turn in, up to the set's most cards. It is discarded when you buy.
+        Counts as 1 missing card of an incomplete set you turn in, up to the set's most cards. It is discarded only if your purchase needs it.
       </p>
       <div className="chips">
         <button type="button" className="chip" aria-pressed={game.heritage.use} onClick={() => dispatch({ type: 'toggleHeritage' })}>
@@ -337,7 +335,7 @@ function BuildingSacrifice() {
     <div className="panel picker">
       <h4 className="picker-head">Sacrifice special buildings</h4>
       <p className="muted" style={{ fontSize: 13, margin: '0 0 8px' }}>
-        Each counts as 1 card of an incomplete set you turn in, and leaves the board when you buy. You lose its VP.
+        Each counts as 1 card of an incomplete set you turn in, and leaves the board, with its VP, only if your purchase needs it.
       </p>
       <div className="chips">
         {controlled.map((id) => (

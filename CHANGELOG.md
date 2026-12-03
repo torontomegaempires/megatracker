@@ -12,6 +12,7 @@ The live version shows in the app (Menu, and About) and at `/version.json` on th
 
 ### Changed
 
+- Buying now spends only what the cost needs, treasury first, and turns in extra commodity cards only to get you down to your hand limit. A new confirmation shows what you spend and keep, and lets you change it. You can't buy without enough funds.
 - Creating or joining a shared game now has you tap your nation from the same colored list, in A.S.T. order, as choosing your nation elsewhere. When joining, nations other players already have aren't offered.
 
 ## [0.14.0] - 2026-12-03
