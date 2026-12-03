@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Commodity } from '../data';
 import { buildingById, commoditiesFor, commodityById, rulesFor, setValue } from '../data';
+import { resolveOrder } from '../engine/calamities';
 import { buildingsOn, calamityDescription, cityModifiers, fundsBreakdown, ownedTradePowers, potentialCities, specialAbilities, tradeCardCost, visibleCalamities } from '../engine/selectors';
 import { Icon } from '../components/Icon';
 import { RulesText, Segmented, Stepper } from '../components/ui';
@@ -449,11 +450,17 @@ export function CalamitiesView({ onOpen }: { onOpen: (name: string) => void }) {
       ) : (
         <ul className="rows">
           {list.map((c) => (
-            <li key={c.name} className={`cat-${c.category}`}>
+            <li key={c.name} className={`cat-${c.category} cal-row${game.calamities.includes(c.name) ? ' picked' : ''}`}>
+              <button
+                type="button"
+                className="cal-pick"
+                aria-pressed={game.calamities.includes(c.name)}
+                aria-label={`${game.calamities.includes(c.name) ? 'Remove' : 'Add'} ${c.name}, stack ${c.stack}, to calamities to resolve`}
+                onClick={() => dispatch({ type: 'toggleCalamity', name: c.name })}
+              >
+                <span className="stack-num">{game.calamities.includes(c.name) ? <Icon name="check" /> : c.stack}</span>
+              </button>
               <button type="button" className="row-btn" onClick={() => onOpen(c.name)}>
-                <span className="stack-num" aria-label={`Stack ${c.stack}`}>
-                  {c.stack}
-                </span>
                 <span className="row-main">
                   <span className="row-title">{c.name}</span>
                   {c.category === 'minor' ? (
@@ -483,6 +490,42 @@ export function CalamitiesView({ onOpen }: { onOpen: (name: string) => void }) {
         </ul>
       )}
     </>
+  );
+}
+
+/** The calamities drawn this turn, in the order they will be resolved. */
+export function CalamityTray({ onResolve }: { onResolve: () => void }) {
+  const { game, dispatch } = useGame();
+  const order = resolveOrder(game, game.calamities);
+  if (order.length === 0) return null;
+  return (
+    <section className="cart" aria-label="Calamities to resolve">
+      <div className="cart-items">
+        {order.map((c) => (
+          <span key={c.name} className={`cart-item cal-item cat-${c.category}`}>
+            <span className="cart-field">
+              <b className="stack-num">{c.stack}</b>
+            </span>
+            <span className="cart-name">{c.name}</span>
+            <button type="button" aria-label={`Remove ${c.name}`} onClick={() => dispatch({ type: 'toggleCalamity', name: c.name })}>
+              <Icon name="close" />
+            </button>
+          </span>
+        ))}
+      </div>
+      <div className="cart-row">
+        <div className="cart-total">
+          <strong>{order.length}</strong> <span className="sub">{order.length === 1 ? 'calamity' : 'calamities'}</span>
+          <div className="sub">Minor first, then major, by stack number</div>
+        </div>
+        <button type="button" className="btn" onClick={() => dispatch({ type: 'clearCalamities' })}>
+          Clear
+        </button>
+        <button type="button" className="btn btn-primary btn-buy" onClick={onResolve}>
+          Resolve {order.length}
+        </button>
+      </div>
+    </section>
   );
 }
 
