@@ -69,12 +69,15 @@ describe('setup', () => {
     for (const box of ['fenorth', 'fesouth'] as const) {
       expect(rulesFor(box)).toBe(RULES.fe);
       expect(commoditiesFor(box, 5)).toEqual(commoditiesFor('fareast', 5));
-      expect(buildingsIn(box)).toEqual(buildingsIn('fareast'));
+      expect(buildingsIn(box)).toHaveLength(5);
+      for (const b of buildingsIn(box)) expect(buildingsIn('fareast')).toContain(b);
       expect(heritageOffer(box, 3)).toBe('always');
       expect(newGame(box, 4).heritage.has).toBe(true);
       expect(heritageOffer(box, 5)).toBeNull();
       expect(sameGame(box, 'fareast')).toBe(true);
     }
+    expect(buildingsIn('fenorth').map((b) => b.civ)).toEqual(['Heian', 'Ming', 'Mongol', 'Song', 'Tang']);
+    expect(buildingsIn('fesouth').map((b) => b.civ)).toEqual(['Đại Việt', 'Khmer', 'Majapahit', 'Srivijaya', 'Sulawesi']);
     expect(sameGame('fenorth', 'fesouth')).toBe(false);
     expect(sameGame('west', 'east')).toBe(false);
   });

@@ -12,7 +12,7 @@ The live version shows in the app (Menu, and About) and at `/version.json` on th
 
 ### Added
 
-- The Far East – North and The Far East – South, for 3 to 5 players each: choose The Far East, then North, South or both.
+- The Far East – North and The Far East – South, for 3 to 5 players each: choose The Far East, then North, South or both. North has Mongol, Heian, Ming, Tang and Song; South has Majapahit, Đại Việt, Srivijaya, Khmer and Sulawesi.
 
 ## [0.12.0] - 2026-12-02
 
