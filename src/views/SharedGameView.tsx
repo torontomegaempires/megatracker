@@ -1,12 +1,13 @@
 import { useId, useState } from 'react';
-import { BLOCKS, buildingById, buildingsIn, sameGame } from '../data';
+import type { SpecialBuilding } from '../data';
+import { BLOCKS, buildingById, buildingsIn, nationByName, nationsByAst, sameGame } from '../data';
 import type { GameState } from '../engine/game';
 import { newGame, playerCountLabel } from '../engine/game';
 import type { SharedAstMode } from '../engine/standings';
 import { AST_MAX, AST_START, LATE_IRON_AGE_POSITION, MAX_CITIES, snapshotOf } from '../engine/standings';
 import { Icon } from '../components/Icon';
 import { Sheet } from '../components/Sheet';
-import { NationSwatch, Segmented, Stepper } from '../components/ui';
+import { NationList, NationSwatch, Segmented, Stepper } from '../components/ui';
 import { CODE_LENGTH, CONNECT_FRAGMENT, CONNECT_QUERY, GAME_NAME_MAX, NAME_MAX, normalizeCode } from '@torontomegaempires/megagames-client';
 import type { CreateDraft, GroupPass, NewGameSetup, SignInReturn } from '../shared/connect';
 import { prepareSignIn, signInErrorText } from '../shared/connect';
@@ -340,9 +341,10 @@ function ShareCode({ code }: { code: string }) {
   );
 }
 
-/** Nations to suggest: the civilizations of this game. */
-function nationOptions(block: GameState['block']): string[] {
-  return buildingsIn(block).map((b) => b.civ).sort();
+/** The nations of this game still free to pick, in A.S.T. order: those no one at the table has taken. */
+export function freeNations(block: GameState['block'], taken: string[]): SpecialBuilding[] {
+  const takenIds = new Set(taken.map((t) => nationByName(t)?.id ?? t.trim().toLowerCase()));
+  return nationsByAst(buildingsIn(block)).filter((n) => !takenIds.has(n.id) && !takenIds.has(n.civ.toLowerCase()));
 }
 
 function PlayerFields({
@@ -350,19 +352,19 @@ function PlayerFields({
   nation,
   setName,
   setNation,
-  block,
+  nations,
   taken,
 }: {
   name: string;
   nation: string;
   setName: (v: string) => void;
   setNation: (v: string) => void;
-  block: GameState['block'];
+  /** The nations free to pick. */
+  nations: SpecialBuilding[];
   taken: string[];
 }) {
   const id = useId();
-  const takenLower = taken.map((t) => t.toLowerCase());
-  const options = nationOptions(block).filter((n) => !takenLower.includes(n.toLowerCase()));
+  const selected = nations.find((n) => n.civ === nation)?.id;
   return (
     <>
       <div className="field stack">
@@ -370,13 +372,12 @@ function PlayerFields({
         <input id={`${id}-name`} value={name} maxLength={NAME_MAX} autoComplete="nickname" onChange={(e) => setName(e.target.value)} />
       </div>
       <div className="field stack">
-        <label htmlFor={`${id}-nation`}>Your nation</label>
-        <input id={`${id}-nation`} value={nation} maxLength={NAME_MAX} list={`${id}-nations`} autoComplete="off" onChange={(e) => setNation(e.target.value)} />
-        <datalist id={`${id}-nations`}>
-          {options.map((n) => (
-            <option key={n} value={n} />
-          ))}
-        </datalist>
+        <label>Your nation</label>
+        {nations.length > 0 ? (
+          <NationList nations={nations} selected={selected} onPick={(n) => setNation(n.civ)} label="Your nation" />
+        ) : (
+          <p className="hint">Every nation in this game has been taken.</p>
+        )}
         {taken.length > 0 && <span className="hint">Already playing: {taken.join(', ')}</span>}
       </div>
     </>
@@ -421,8 +422,10 @@ export function CreateSheet({
   const gameNameId = useId();
   if (!block || playerCount === undefined) return null;
 
-  const draft = (): CreateDraft => ({ playerName: name.trim(), nation: nation.trim(), astMode, gameName: gameName.trim(), isPublic, setup });
-  const ready = !!name.trim() && !!nation.trim() && !!gameName.trim();
+  const nations = freeNations(block, []);
+  const picked = nations.some((n) => n.civ === nation) ? nation : '';
+  const draft = (): CreateDraft => ({ playerName: name.trim(), nation: picked, astMode, gameName: gameName.trim(), isPublic, setup });
+  const ready = !!name.trim() && !!picked && !!gameName.trim();
 
   const signInNow = () => {
     let store: Storage | null = null;
@@ -494,7 +497,7 @@ export function CreateSheet({
           </div>
           <span className="hint">How the game is listed on Mega Games, with today’s date.</span>
         </div>
-        <PlayerFields name={name} nation={nation} setName={setName} setNation={setNation} block={block} taken={[]} />
+        <PlayerFields name={name} nation={picked} setName={setName} setNation={setNation} nations={nations} taken={[]} />
         <div className="field stack">
           <label>A.S.T. for everyone’s era</label>
           <Segmented<SharedAstMode>
@@ -571,6 +574,10 @@ export function JoinSheet({ initialCode, onJoined, onClose }: { initialCode: str
   const [error, setError] = useState<string | null>(null);
   const codeId = useId();
   const differentBlock = !!game && !!found && !sameGame(found.block, game.block);
+  const taken = found ? found.standings.map((s) => s.nation) : [];
+  const nations = found ? freeNations(found.block, taken) : [];
+  // A nation someone at the table already has (or one not in this game) isn't offered, so it isn't picked.
+  const picked = nations.some((n) => n.civ === nation) ? nation : '';
 
   const find = async () => {
     setBusy(true);
@@ -595,7 +602,7 @@ export function JoinSheet({ initialCode, onJoined, onClose }: { initialCode: str
     const fresh = !game || differentBlock;
     try {
       const snapshot = fresh ? snapshotOf(newGame(found.block, found.playerCount)) : snapshotOf(game);
-      const v = await join(found, name.trim(), nation.trim(), snapshot);
+      const v = await join(found, name.trim(), picked, snapshot);
       if (fresh) dispatch({ type: 'start', block: v.block, playerCount: v.playerCount });
       dispatch({ type: 'setView', view: { ast: v.astMode } });
       onJoined?.();
@@ -613,7 +620,7 @@ export function JoinSheet({ initialCode, onJoined, onClose }: { initialCode: str
       onClose={onClose}
       footer={
         found ? (
-          <button type="button" className="btn btn-primary" disabled={busy || !name.trim() || !nation.trim()} onClick={submit}>
+          <button type="button" className="btn btn-primary" disabled={busy || !name.trim() || !picked} onClick={submit}>
             Join
           </button>
         ) : (
@@ -626,7 +633,7 @@ export function JoinSheet({ initialCode, onJoined, onClose }: { initialCode: str
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          void (found ? submit() : code.length === CODE_LENGTH && find());
+          void (found ? picked && name.trim() && submit() : code.length === CODE_LENGTH && find());
         }}
       >
         {!found ? (
@@ -647,14 +654,7 @@ export function JoinSheet({ initialCode, onJoined, onClose }: { initialCode: str
           </div>
         ) : (
           <>
-            <PlayerFields
-              name={name}
-              nation={nation}
-              setName={setName}
-              setNation={setNation}
-              block={found.block}
-              taken={found.standings.map((s) => s.nation)}
-            />
+            <PlayerFields name={name} nation={picked} setName={setName} setNation={setNation} nations={nations} taken={taken} />
             {differentBlock && <p className="hint">This phone is tracking {BLOCKS[game!.block].name}: joining starts a new game for {BLOCKS[found.block].name}.</p>}
           </>
         )}

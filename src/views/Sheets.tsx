@@ -8,7 +8,7 @@ import { calamityEffect, resolveOrder } from '../engine/calamities';
 import { Icon } from '../components/Icon';
 import { Sheet } from '../components/Sheet';
 import { buildingPoints } from '../engine/selectors';
-import { advanceColors, colorNames, CreditPills, GREY_FIELD, nationStyle, RulesText } from '../components/ui';
+import { advanceColors, colorNames, CreditPills, GREY_FIELD, NationList, nationStyle, RulesText } from '../components/ui';
 import { useGame } from '../state/store';
 
 // --------------------------------------------------------------- advance
@@ -406,26 +406,14 @@ export function NationSheet({ onClose, subtitle = 'In A.S.T. order' }: { onClose
   const { game, dispatch } = useGame();
   return (
     <Sheet title="Choose nation" subtitle={subtitle} onClose={onClose}>
-      <ul className="nation-list">
-        {nationsByAst(buildingsIn(game.block)).map((n) => (
-          <li key={n.id}>
-            <button
-              type="button"
-              className="nation-option"
-              style={nationStyle(n.color)}
-              aria-pressed={game.buildings.civ === n.id}
-              onClick={() => {
-                dispatch({ type: 'setBuildings', buildings: { civ: n.id } });
-                onClose?.();
-              }}
-            >
-              <span className="nation-ast num">{n.ast}</span>
-              <span className="nation-name">{n.civ}</span>
-              {game.buildings.civ === n.id && <Icon name="check" />}
-            </button>
-          </li>
-        ))}
-      </ul>
+      <NationList
+        nations={nationsByAst(buildingsIn(game.block))}
+        selected={game.buildings.civ || undefined}
+        onPick={(n) => {
+          dispatch({ type: 'setBuildings', buildings: { civ: n.id } });
+          onClose?.();
+        }}
+      />
     </Sheet>
   );
 }
