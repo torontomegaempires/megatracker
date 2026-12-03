@@ -119,18 +119,19 @@ export function TradeView({ focusHand, onFocused }: { focusHand?: boolean; onFoc
       <HeritageCard />
       <BuildingSacrifice />
       <CommodityPicker />
+      <TradeStacks />
     </>
   );
 }
 
-/** Trade card stacks you may buy extra cards from, for the Specials tab. */
+/** Trade card stacks you may buy extra cards from. */
 function TradeStacks() {
   const { game } = useGame();
   const powers = ownedTradePowers(game);
   const literature = rulesFor(game.block).rules === 'fe' && game.owned.includes('Literature');
   return (
     <>
-      <div className="page-head">
+      <div className="page-head page-head-later">
         <h2>Extra trade cards</h2>
       </div>
       <p className="muted" style={{ margin: '0 2px 8px', fontSize: 14 }}>
@@ -513,8 +514,7 @@ export function SpecialsView({ onActivated }: { onActivated: (goToAdvances: bool
   const list = specialAbilities(game);
   return (
     <>
-      <TradeStacks />
-      <div className="page-head page-head-later">
+      <div className="page-head">
         <h2>Special abilities</h2>
         <span className="muted">after calamities</span>
       </div>
