@@ -48,7 +48,8 @@ export const BLOCKS: Record<BlockId, Block> = {
   east: { name: 'The East', mark: 'E', rules: 'we', playerCounts: [pc(3), pc(4), pc(5), pc(6), pc(7, '7–8'), pc(9)] },
   // The Far East adds its extra commodity sets at 9–11 players and a census board for 6–11.
   // 6–8 is saved as 6, so the whole range starts with 6 players' 5 credits (a group decision).
-  fareast: { name: 'The Far East', mark: 'FE', rules: 'fe', playerCounts: [pc(3), pc(4), pc(5), pc(6, '6–8'), pc(9, '9–11')], part: 'Both' },
+  // With 3–5 players it is one box, North or South, so both boxes together start at 6.
+  fareast: { name: 'The Far East', mark: 'FE', rules: 'fe', playerCounts: [pc(6, '6–8'), pc(9, '9–11')], part: 'Both' },
   fenorth: { name: 'The Far East – North', mark: 'FE', rules: 'fe', playerCounts: [pc(3), pc(4), pc(5)], partOf: 'fareast', part: 'North', nations: ['mongol', 'heian', 'ming', 'tang', 'song'] },
   fesouth: { name: 'The Far East – South', mark: 'FE', rules: 'fe', playerCounts: [pc(3), pc(4), pc(5)], partOf: 'fareast', part: 'South', nations: ['majapahit', 'daiviet', 'srivijaya', 'khmer', 'sulawesi'] },
   mega: { name: 'Mega Empires', mark: 'ME', rules: 'we', playerCounts: [pc(10, '10–11'), pc(12), pc(13, '13–14'), pc(15, '15–18')] },

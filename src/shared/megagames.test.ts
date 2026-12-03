@@ -32,6 +32,26 @@ describe('Mega Games mapping', () => {
     expect(blockOfEdition('the-far-east')).toBe('fareast');
   });
 
+  it('reads a shared North or South game back as that box and player count, from the host’s seat', async () => {
+    const mock = createMockLiveApi();
+    const api = createLiveClient({ baseUrl: 'http://mock.test', fetch: mock.fetch });
+    const north: SeatSetup = { block: 'fenorth', astMode: 'basic', playerCount: 3 };
+    const made = await api.createGame({
+      edition: EDITION.fenorth,
+      playerCount: seatCap('fenorth', 3),
+      seat: { name: 'Ann', nation: 'Mongol', ...seatUpdate(north, snap(), 0) },
+    });
+    expect(made.game.edition.slug).toBe('the-far-east');
+    expect(toTableView(made.game)).toMatchObject({ block: 'fenorth', playerCount: 3 });
+    // A host that names a game outside the edition is ignored.
+    const odd = await api.createGame({ edition: EDITION.west, seat: { name: 'Bo', nation: 'Rome', ...seatUpdate(west, snap(), 0) } });
+    const host = odd.game.seats[0];
+    const wrong = { ...odd.game, seats: [{ ...host, state: { ...host.state, block: 'fenorth' } }] };
+    expect(toTableView(wrong)!.block).toBe('west');
+    // A plain Far East game says nothing about a box.
+    expect(seatUpdate({ ...north, block: 'fareast', playerCount: 6 }, snap(), 0).state).not.toHaveProperty('block');
+  });
+
   it('turns every Advance name into a slug Mega Games accepts', () => {
     for (const a of [...RULES.we.advances, ...RULES.fe.advances]) expect(advanceSlug(a.name)).toMatch(ADVANCE_SLUG_PATTERN);
     expect(advanceSlug('Drama and Poetry')).toBe('drama-and-poetry');

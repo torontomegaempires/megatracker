@@ -51,7 +51,7 @@ describe('setup', () => {
     const labels = (block: keyof typeof BLOCKS) => BLOCKS[block].playerCounts.map((p) => p.label);
     expect(labels('west')).toEqual(['3', '4', '5', '6', '7–8', '9']);
     expect(labels('east')).toEqual(labels('west'));
-    expect(labels('fareast')).toEqual(['3', '4', '5', '6–8', '9–11']);
+    expect(labels('fareast')).toEqual(['6–8', '9–11']); // 3–5 players is one box, North or South
     expect(labels('mega')).toEqual(['10–11', '12', '13–14', '15–18']);
     expect(labels('fenorth')).toEqual(['3', '4', '5']);
     expect(labels('fesouth')).toEqual(['3', '4', '5']);

@@ -110,6 +110,8 @@ export interface SeatState {
   snapshot: SeatSnapshot;
   astMode: SharedAstMode;
   playerCount: number;
+  /** The game this phone tracks, when it is a box of the edition's game (The Far East – North). */
+  block?: BlockId;
 }
 
 function seatStateOf(raw: unknown): Partial<SeatState> | null {
@@ -131,6 +133,7 @@ export interface SeatSetup {
  */
 export function seatUpdate(setup: SeatSetup, snapshot: SeatSnapshot, total: number): SeatUpdateRequest {
   const state: SeatState = { app: 'megatracker', v: 1, snapshot, astMode: setup.astMode, playerCount: setup.playerCount };
+  if (BLOCKS[setup.block].partOf) state.block = setup.block;
   const update: SeatUpdateRequest = {
     state: state as unknown as Record<string, unknown>,
     score: total,
@@ -186,9 +189,12 @@ function snapshotOfSeat(block: BlockId, seat: LiveGame['seats'][number]): SeatSn
 
 /** Scores a game from Mega Games, or null when it is for an edition Megatracker doesn't track. */
 export function toTableView(game: LiveGame, replace?: { seat: number; snapshot: SeatSnapshot }): TableView | null {
-  const block = blockOfEdition(game.edition.slug);
-  if (!block) return null;
+  const edition = blockOfEdition(game.edition.slug);
+  if (!edition) return null;
   const hostState = seatStateOf(game.seats.find((s) => s.host)?.state);
+  // The host's box of the edition's game (North or South of The Far East), if it says.
+  const box = hostState?.block;
+  const block = typeof box === 'string' && box in BLOCKS && BLOCKS[box].partOf === edition ? box : edition;
   const astMode: SharedAstMode = hostState?.astMode === 'expert' ? 'expert' : 'basic';
   const playerCount =
     typeof hostState?.playerCount === 'number' && BLOCKS[block].playerCounts.some((p) => p.value === hostState.playerCount)

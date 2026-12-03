@@ -63,9 +63,9 @@ export function SetupScreen({
 
       {parts.length > 1 && (
         <>
-          <h2>Which boxes?</h2>
+          <h2>Which game?</h2>
           <Segmented<BlockId>
-            label={`${BLOCKS[top!].name} boxes`}
+            label={`Which ${BLOCKS[top!].name} game`}
             value={block!}
             onChange={pickGame}
             options={parts.map((id) => ({ value: id, label: BLOCKS[id].part ?? BLOCKS[id].name }))}
