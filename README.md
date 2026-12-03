@@ -70,7 +70,7 @@ How the Game tab uses the API (`src/shared/megagames.ts`, `src/state/shared.tsx`
   can record for and sends them back with a single-use pass in the address's fragment; the create
   sheet's choices wait in localStorage meanwhile. The pass goes with the create, and is never kept.
   `VITE_MEGAGAMES_SIGNIN=off` hides it (for a Mega Games without that page). With the mock, the
-  sign-in comes straight back with a pretend group. Without signing in, the game isn't in a group; after it ends, the
+  sign-in comes straight back with the mock's pass (`mock`, for the group `toronto`). Without signing in, the game isn't in a group; after it ends, the
   host's phone offers Mega Games' claim link to add it to a group's records.
 - Each seat saves its snapshot in the seat's `state`, so every phone scores the table the same way
   with `src/engine/standings.ts`; it also sends its score, cities, A.S.T. position and, for The

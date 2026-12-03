@@ -65,8 +65,12 @@ describe('Mega Games mapping', () => {
     const mock = createMockLiveApi();
     const api = createLiveClient({ baseUrl: 'http://mock.test', fetch: mock.fetch });
     const made = await api.createGame({ edition: EDITION.west, seat: { name: 'Ann', nation: 'Rome', ...seatUpdate(west, snap(), 0) } });
-    // A Mega Games without them, or a game still called by the old default name.
-    expect(toTableView({ ...made.game, name: 'Live game' } as typeof made.game)).toMatchObject({ name: null, playedOn: null, isPublic: null, group: null });
+    // The mock names and dates games, as Mega Games does.
+    expect(toTableView(made.game)!.name).toMatch(/^\S+ \S+$/);
+    expect(toTableView(made.game)!.playedOn).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    // An older Mega Games sends none of them, or calls every game 'Live game'.
+    const { playedOn: _p, isPublic: _i, ...old } = made.game;
+    expect(toTableView({ ...old, name: 'Live game' } as typeof made.game)).toMatchObject({ name: null, playedOn: null, isPublic: null, group: null });
 
     const group = { slug: 'toronto', name: 'Toronto Mega Empires' };
     const v = toTableView({ ...made.game, name: 'Gilded Trireme', playedOn: '2026-12-02', isPublic: false, inGroup: true, group } as typeof made.game)!;

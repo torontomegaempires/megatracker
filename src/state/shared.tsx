@@ -1,4 +1,4 @@
-import type { LiveGame } from '@torontomegaempires/megagames-client';
+import type { CreateGameRequest, LiveGame } from '@torontomegaempires/megagames-client';
 import { isNewerView, LiveApiError, normalizeCode } from '@torontomegaempires/megagames-client';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { SeatSnapshot } from '../engine/standings';
@@ -8,7 +8,7 @@ import type { CreateDraft, GroupPass, SignInReturn } from '../shared/connect';
 import { readSignInReturn } from '../shared/connect';
 import { localDate } from '../shared/gameNames';
 import { connectLive } from '../shared/live';
-import type { CreateRequest, SeatSetup, TableView } from '../shared/megagames';
+import type { SeatSetup, TableView } from '../shared/megagames';
 import { client, EDITION, seatCap, seatUpdate, toTableView, totalWith } from '../shared/megagames';
 import type { FlushOutcome, OutboxSeat, StorageLike } from '../shared/outbox';
 import { Outbox } from '../shared/outbox';
@@ -296,7 +296,7 @@ export function SharedProvider({ children }: { children: ReactNode }) {
       const setup: SeatSetup = { block: from.block, astMode: draft.astMode, playerCount: from.playerCount };
       const snap = draft.setup ? snapshotOf(newGame(draft.setup.block, draft.setup.playerCount)) : snapshotOf(game!);
       const body = seatUpdate(setup, snap, totalWith(null, 0, setup, snap));
-      const request: CreateRequest = {
+      const request: CreateGameRequest = {
         edition: EDITION[setup.block],
         playerCount: seatCap(setup.block, setup.playerCount),
         seat: { name: draft.playerName, nation: draft.nation, ...body },
