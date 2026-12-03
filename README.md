@@ -69,8 +69,8 @@ How the Game tab uses the API (`src/shared/megagames.ts`, `src/state/shared.tsx`
   phone goes to Mega Games' `/connect/megatracker`, which signs them in, has them pick a group they
   can record for and sends them back with a single-use pass in the address's fragment; the create
   sheet's choices wait in localStorage meanwhile. The pass goes with the create, and is never kept.
-  This needs Mega Games' sign-in page, so it is on with the mock and otherwise only when
-  `VITE_MEGAGAMES_SIGNIN=on`. Without signing in, the game isn't in a group; after it ends, the
+  `VITE_MEGAGAMES_SIGNIN=off` hides it (for a Mega Games without that page). With the mock, the
+  sign-in comes straight back with a pretend group. Without signing in, the game isn't in a group; after it ends, the
   host's phone offers Mega Games' claim link to add it to a group's records.
 - Each seat saves its snapshot in the seat's `state`, so every phone scores the table the same way
   with `src/engine/standings.ts`; it also sends its score, cities, A.S.T. position and, for The

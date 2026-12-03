@@ -21,11 +21,11 @@ const BASE_URL = USE_MOCK ? 'http://mock.megagames.test' : (configured || PRODUC
 export const SITE_URL = USE_MOCK ? PRODUCTION_URL : BASE_URL;
 
 /**
- * Whether the create sheet offers signing in to Mega Games to record the game in a group. It needs
- * Mega Games' `/connect/megatracker` page, so it is on with the mock, and elsewhere only when
- * `VITE_MEGAGAMES_SIGNIN=on`.
+ * Whether the create sheet offers signing in to Mega Games to record the game in a group (Mega
+ * Games' `/connect/megatracker`, live since Mega Games v0.4.0). Set `VITE_MEGAGAMES_SIGNIN=off` to
+ * hide it, for example against a Mega Games without that page.
  */
-export const GROUP_SIGNIN = USE_MOCK || (import.meta.env.VITE_MEGAGAMES_SIGNIN as string | undefined)?.trim() === 'on';
+export const GROUP_SIGNIN = (import.meta.env.VITE_MEGAGAMES_SIGNIN as string | undefined)?.trim() !== 'off';
 
 let mock: Promise<MockLiveApi> | null = null;
 /** The one mock this page uses, loaded only when needed so builds for players don't carry it. */
