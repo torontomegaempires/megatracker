@@ -10,6 +10,8 @@ The live version shows in the app (Menu, and About) and at `/version.json` on th
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-03
+
 ### Added
 
 - A calamity's details now show what it does to you with the Advances you own: damage, cities reduced, unit points and so on, in green where your Advances make it better than normal and red where they make it worse.
