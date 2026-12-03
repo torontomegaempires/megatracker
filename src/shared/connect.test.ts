@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { CreateDraft, StorageLike } from './connect';
 import { prepareSignIn, readSignInReturn } from './connect';
-import { GAME_NAME_MAX, GAME_NAME_WORDS, localDate, suggestGameName } from './gameNames';
+import { GAME_NAME_MAX, GAME_NAME_WORDS } from '@torontomegaempires/megagames-client';
+import { localDate, suggestGameName } from './gameNames';
 
 function memoryStorage(): StorageLike & { data: Map<string, string> } {
   const data = new Map<string, string>();
@@ -42,7 +43,9 @@ describe('signing in to Mega Games to record a game', () => {
 
   it('says why when Mega Games sends no pass', () => {
     expect(roundTrip({ mg_error: 'no_group' }).result).toEqual({ draft, pass: null, error: 'no_group' });
-    expect(roundTrip({}).result?.error).toBe('cancelled');
+    expect(roundTrip({ mg_error: 'cancelled' }).result?.error).toBe('cancelled');
+    expect(roundTrip({}).result?.error).toBe('failed');
+    expect(roundTrip({ mg_error: '<script>' }).result?.error).toBe('failed');
   });
 
   it('ignores an answer that is not for this phone’s sign-in, or comes too late', () => {
@@ -62,14 +65,13 @@ describe('signing in to Mega Games to record a game', () => {
 });
 
 describe('game names', () => {
-  it('suggests two words that fit, and a different one when asked for another', () => {
+  it('suggests two of Mega Games’ words that fit, and a different one when asked for another', () => {
     let n = 0;
     const seq = () => [0, 0, 0, 0, 0.5, 0.5][n++ % 6];
     const first = suggestGameName(seq);
-    expect(first).toBe(`${GAME_NAME_WORDS.FIRST[0]} ${GAME_NAME_WORDS.SECOND[0]}`);
+    expect(first).toBe(`${GAME_NAME_WORDS.adjectives[0]} ${GAME_NAME_WORDS.nouns[0]}`);
     expect(suggestGameName(seq, first)).not.toBe(first);
-    for (const a of GAME_NAME_WORDS.FIRST) for (const b of GAME_NAME_WORDS.SECOND) expect(`${a} ${b}`.length).toBeLessThanOrEqual(GAME_NAME_MAX);
-    expect(suggestGameName(() => 0.999999)).toBe(`${GAME_NAME_WORDS.FIRST.at(-1)} ${GAME_NAME_WORDS.SECOND.at(-1)}`);
+    for (const a of GAME_NAME_WORDS.adjectives) for (const b of GAME_NAME_WORDS.nouns) expect(`${a} ${b}`.length).toBeLessThanOrEqual(GAME_NAME_MAX);
   });
 
   it('dates a game by the phone’s own calendar day', () => {

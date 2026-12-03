@@ -13,6 +13,7 @@ The live version shows in the app (Menu, and About) and at `/version.json` on th
 ### Added
 
 - Create a shared game straight from the start screen, below Join.
+- Record a shared game in your group's results: sign in to Mega Games when creating it and pick the group (or skip it for a game no group records).
 - A new shared game gets a name (a suggestion you can change) and today's date, and you choose whether it's public or unlisted on Mega Games.
 - After a game ends, the host's phone links to it on Mega Games, or, for a game not in a group, offers the link to add it to a group's records.
 

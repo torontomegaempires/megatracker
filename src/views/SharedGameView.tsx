@@ -7,10 +7,10 @@ import { AST_MAX, AST_START, LATE_IRON_AGE_POSITION, MAX_CITIES, snapshotOf } fr
 import { Icon } from '../components/Icon';
 import { Sheet } from '../components/Sheet';
 import { NationSwatch, Segmented, Stepper } from '../components/ui';
-import { CODE_LENGTH, NAME_MAX, normalizeCode } from '@torontomegaempires/megagames-client';
+import { CODE_LENGTH, CONNECT_FRAGMENT, CONNECT_QUERY, GAME_NAME_MAX, NAME_MAX, normalizeCode } from '@torontomegaempires/megagames-client';
 import type { CreateDraft, GroupPass, NewGameSetup, SignInReturn } from '../shared/connect';
 import { prepareSignIn, signInErrorText } from '../shared/connect';
-import { GAME_NAME_MAX, suggestGameName } from '../shared/gameNames';
+import { suggestGameName } from '../shared/gameNames';
 import type { StandingView, TableView } from '../shared/megagames';
 import { claimUrl, gamePageUrl, GROUP_SIGNIN, SITE_URL, USE_MOCK } from '../shared/megagames';
 import { errorText, MOCK_SIGNIN_PARAM, PassRefused, savedPlayerName, useShared, useStandingsPolling } from '../state/shared';
@@ -440,8 +440,13 @@ export function CreateSheet({
     const url = prepareSignIn(SITE_URL, returnTo, draft(), store);
     if (USE_MOCK) {
       // No Mega Games to sign in to: come straight back with a pretend pass for a pretend group.
-      const state = new URL(url).searchParams.get('state')!;
-      const answer = new URLSearchParams({ mg_state: state, mg_grant: 'mock', mg_group: 'toronto', mg_group_name: 'Toronto Mega Empires (mock)' });
+      const state = new URL(url).searchParams.get(CONNECT_QUERY.state)!;
+      const answer = new URLSearchParams({
+        [CONNECT_FRAGMENT.state]: state,
+        [CONNECT_FRAGMENT.grant]: 'mock',
+        [CONNECT_FRAGMENT.group]: 'toronto',
+        [CONNECT_FRAGMENT.groupName]: 'Toronto Mega Empires',
+      });
       location.assign(`${returnTo}?${MOCK_SIGNIN_PARAM}=1#${answer}`);
     } else location.assign(url);
   };
