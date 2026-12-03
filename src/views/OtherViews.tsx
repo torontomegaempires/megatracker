@@ -110,6 +110,7 @@ export function TradeView({ focusHand, onFocused }: { focusHand?: boolean; onFoc
       <div className="page-head">
         <h2>Trade</h2>
       </div>
+      <TradeStacks />
       <h3 className="group-head" id="hand" ref={handRef}>
         Your hand
       </h3>
@@ -123,16 +124,14 @@ export function TradeView({ focusHand, onFocused }: { focusHand?: boolean; onFoc
   );
 }
 
-/** Trade card stacks you may buy extra cards from, for the Specials tab. */
+/** Trade card stacks you may buy extra cards from. */
 function TradeStacks() {
   const { game } = useGame();
   const powers = ownedTradePowers(game);
   const literature = rulesFor(game.block).rules === 'fe' && game.owned.includes('Literature');
   return (
     <>
-      <div className="page-head">
-        <h2>Extra trade cards</h2>
-      </div>
+      <h3 className="group-head">Extra trade cards</h3>
       <p className="muted" style={{ margin: '0 2px 8px', fontSize: 14 }}>
         After all players have drawn trade cards, you may buy more from these stacks, paying from your treasury ({game.funding.treasury}).
       </p>
@@ -513,8 +512,7 @@ export function SpecialsView({ onActivated }: { onActivated: (goToAdvances: bool
   const list = specialAbilities(game);
   return (
     <>
-      <TradeStacks />
-      <div className="page-head page-head-later">
+      <div className="page-head">
         <h2>Special abilities</h2>
         <span className="muted">after calamities</span>
       </div>

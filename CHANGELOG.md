@@ -10,6 +10,10 @@ The live version shows in the app (Menu, and About) and at `/version.json` on th
 
 ## [Unreleased]
 
+### Changed
+
+- Extra trade cards, the stacks you can buy more trade cards from and their prices, are now at the top of the Trade tab instead of the Specials tab.
+
 ## [0.13.0] - 2026-12-03
 
 ### Added
