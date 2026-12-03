@@ -26,9 +26,10 @@ interface Stored {
 export type FlushOutcome =
   /**
    * Everything was sent; `game` is the newest view the server answered with, if any. `refused`
-   * is the server's reason when it turned something down for good (it was dropped).
+   * is the server's reason when it turned something down for good (it was dropped);
+   * `finishRefused` says the end of the game was one of them.
    */
-  | { kind: 'sent'; game: LiveGame | null; refused?: string }
+  | { kind: 'sent'; game: LiveGame | null; refused?: string; finishRefused?: boolean }
   /** The server couldn't be reached (or was busy): the rest waits for the next try. */
   | { kind: 'waiting'; pending: number; error: LiveApiError }
   /** The game has ended: saves still queued were dropped, as the server takes no more. */
@@ -141,10 +142,14 @@ export class Outbox {
   private async run(seat: OutboxSeat): Promise<FlushOutcome> {
     let game: LiveGame | null = null;
     let refused: string | undefined;
+    let finishRefused = false;
     for (;;) {
       const s = this.read(seat);
       const op = s.ops[0];
-      if (!op) return refused ? { kind: 'sent', game, refused } : { kind: 'sent', game };
+      if (!op) {
+        if (!refused) return { kind: 'sent', game };
+        return finishRefused ? { kind: 'sent', game, refused, finishRefused } : { kind: 'sent', game, refused };
+      }
       try {
         if (op.kind === 'update') {
           const body = s.noAdvances ? withoutAdvances(op.body) : op.body;
@@ -174,6 +179,7 @@ export class Outbox {
         }
         // Any other refusal can't succeed by trying again: drop this one and carry on.
         refused = err.message;
+        if (op.kind === 'finish') finishRefused = true;
         this.done(seat, op);
       }
     }

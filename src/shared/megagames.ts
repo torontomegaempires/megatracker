@@ -1,6 +1,6 @@
 // Megatracker's side of the Mega Games live-game API: which server to use (or the in-memory mock),
 // and how a Megatracker game maps onto the API's games and seats.
-import type { LiveClient, LiveGame, SeatUpdateRequest } from '@torontomegaempires/megagames-client';
+import type { CreateGameRequest, LiveClient, LiveGame, SeatUpdateRequest } from '@torontomegaempires/megagames-client';
 import { createLiveClient } from '@torontomegaempires/megagames-client';
 import type { MockLiveApi } from '@torontomegaempires/megagames-client/mock';
 import type { BlockId } from '../data';
@@ -17,6 +17,15 @@ export const PRODUCTION_URL = 'https://megagames.torontomegaempires.com';
 const configured = (import.meta.env.VITE_MEGAGAMES_URL as string | undefined)?.trim();
 export const USE_MOCK = configured === 'mock' || (!configured && import.meta.env.DEV);
 const BASE_URL = USE_MOCK ? 'http://mock.megagames.test' : (configured || PRODUCTION_URL);
+/** Mega Games' website, for links and signing in: the server's own, or production's with the mock. */
+export const SITE_URL = USE_MOCK ? PRODUCTION_URL : BASE_URL;
+
+/**
+ * Whether the create sheet offers signing in to Mega Games to record the game in a group. It needs
+ * Mega Games' `/connect/megatracker` page, so it is on with the mock, and elsewhere only when
+ * `VITE_MEGAGAMES_SIGNIN=on`.
+ */
+export const GROUP_SIGNIN = USE_MOCK || (import.meta.env.VITE_MEGAGAMES_SIGNIN as string | undefined)?.trim() === 'on';
 
 let mock: Promise<MockLiveApi> | null = null;
 /** The one mock this page uses, loaded only when needed so builds for players don't carry it. */
@@ -25,14 +34,72 @@ export function loadMock(): Promise<MockLiveApi> {
   return mock;
 }
 
+/** What a game carries beyond the published contract: Mega Games reads these on create and returns them. */
+export interface GameDetails {
+  /** The game's name, such as "Gilded Trireme". */
+  name?: string;
+  /** The day it was played, YYYY-MM-DD, as the host's phone saw it. */
+  playedOn?: string;
+  /** Listed on Mega Games' pages; otherwise only the group's members and anyone with the code see it. */
+  isPublic?: boolean;
+}
+
+/** A create request with the game's details and, to record it in a group, the pass from signing in. */
+export type CreateRequest = CreateGameRequest & GameDetails & { groupGrant?: string };
+
+/** The details of a game Mega Games sent, when it sent them (older servers don't). */
+export function detailsOf(game: LiveGame): GameDetails {
+  const g = game as LiveGame & Record<string, unknown>;
+  const out: GameDetails = {};
+  if (typeof g.name === 'string') out.name = g.name;
+  if (typeof g.playedOn === 'string') out.playedOn = g.playedOn;
+  if (typeof g.isPublic === 'boolean') out.isPublic = g.isPublic;
+  return out;
+}
+
+/** The game's page on Mega Games, once it is in a group. */
+export function gamePageUrl(view: Pick<TableView, 'code' | 'group'>): string | null {
+  return view.group ? new URL(`/g/${encodeURIComponent(view.group.slug)}/live/${view.code}`, SITE_URL).toString() : null;
+}
+
+/** The link a recorder opens to claim a game made without a group into theirs. The token stays in the fragment. */
+export function claimUrl(code: string, creatorToken: string): string {
+  return `${new URL(`/claim/${code}`, SITE_URL).toString()}#${creatorToken}`;
+}
+
 /**
  * The mock never touches the network, so to try the offline queue in development, set
  * `megagamesOffline = true` in the browser console (and back to false to come online).
  */
 const mockFetch: typeof fetch = async (input, init) => {
   if ((globalThis as { megagamesOffline?: boolean }).megagamesOffline) throw new TypeError('Failed to fetch (megagamesOffline)');
-  return (await loadMock()).fetch(input, init);
+  const res = await (await loadMock()).fetch(input, init);
+  return withMockDetails(String(input instanceof Request ? input.url : input), init, res);
 };
+
+/**
+ * The published mock doesn't know a game's name, date, visibility or group yet. In development,
+ * keep what the phone sent on create and add it to every game the mock returns, so the Game tab
+ * shows them as Mega Games will. A pass of `mock` records the game in a pretend group.
+ */
+const mockDetails = new Map<string, GameDetails & { group: LiveGame['group'] }>();
+async function withMockDetails(url: string, init: RequestInit | undefined, res: Response): Promise<Response> {
+  if (!res.headers.get('content-type')?.includes('json')) return res;
+  const body = (await res.json()) as Record<string, unknown>;
+  const game = (body.game ?? body) as Record<string, unknown>;
+  if (init?.method?.toUpperCase() === 'POST' && new URL(url).pathname === '/api/v1/games' && res.ok && typeof game.code === 'string') {
+    const sent = JSON.parse(String(init.body)) as CreateRequest;
+    mockDetails.set(game.code, {
+      name: sent.name ?? 'Live game',
+      playedOn: sent.playedOn,
+      isPublic: sent.isPublic ?? false,
+      group: sent.groupGrant === 'mock' ? { slug: 'toronto', name: 'Toronto Mega Empires (mock)' } : null,
+    });
+  }
+  const extra = typeof game.code === 'string' ? mockDetails.get(game.code) : undefined;
+  if (extra) Object.assign(game, extra, { inGroup: !!extra.group });
+  return new Response(JSON.stringify(body), { status: res.status, statusText: res.statusText, headers: res.headers });
+}
 
 export const client: LiveClient = createLiveClient({
   baseUrl: BASE_URL,
@@ -131,6 +198,13 @@ export interface StandingView {
 /** A game as the Game tab shows it: Mega Games' game, scored with Megatracker's rules. */
 export interface TableView {
   code: string;
+  /** The game's name and played date; null from a Mega Games that doesn't send them. */
+  name: string | null;
+  playedOn: string | null;
+  /** Null when Mega Games didn't say. */
+  isPublic: boolean | null;
+  /** The group the game is recorded in, if any. */
+  group: { slug: string; name: string } | null;
   block: BlockId;
   playerCount: number;
   astMode: SharedAstMode;
@@ -173,8 +247,13 @@ export function toTableView(game: LiveGame, replace?: { seat: number; snapshot: 
       snapshot: replace?.seat === s.seat ? replace.snapshot : snapshotOfSeat(block, s),
     })),
   );
+  const details = detailsOf(game);
   return {
     code: game.code,
+    name: details.name && details.name !== 'Live game' ? details.name : null,
+    playedOn: details.playedOn ?? null,
+    isPublic: details.isPublic ?? null,
+    group: game.inGroup ? game.group : null,
     block,
     playerCount,
     astMode,

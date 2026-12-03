@@ -8,21 +8,36 @@ import { Icon } from '../components/Icon';
 import { Sheet } from '../components/Sheet';
 import { NationSwatch, Segmented, Stepper } from '../components/ui';
 import { CODE_LENGTH, NAME_MAX, normalizeCode } from '@torontomegaempires/megagames-client';
+import type { CreateDraft, GroupPass, NewGameSetup, SignInReturn } from '../shared/connect';
+import { prepareSignIn, signInErrorText } from '../shared/connect';
+import { GAME_NAME_MAX, suggestGameName } from '../shared/gameNames';
 import type { StandingView, TableView } from '../shared/megagames';
-import { errorText, savedPlayerName, useShared, useStandingsPolling } from '../state/shared';
+import { claimUrl, gamePageUrl, GROUP_SIGNIN, SITE_URL, USE_MOCK } from '../shared/megagames';
+import { errorText, MOCK_SIGNIN_PARAM, PassRefused, savedPlayerName, useShared, useStandingsPolling } from '../state/shared';
 import { useGame, useStore } from '../state/store';
 
 const astLabel = (m: SharedAstMode) => (m === 'basic' ? 'Basic A.S.T.' : 'Expert A.S.T.');
 
 /** The Game tab: create or join a shared game, then the table's standings. */
-export function SharedGameView({ joinCode, onJoinHandled }: { joinCode: string | null; onJoinHandled: () => void }) {
+export function SharedGameView({
+  joinCode,
+  onJoinHandled,
+  signIn,
+  onSignInHandled,
+}: {
+  joinCode: string | null;
+  onJoinHandled: () => void;
+  signIn: SignInReturn | null;
+  onSignInHandled: () => void;
+}) {
   const { seat, view, notice, clearNotice } = useShared();
-  const [sheet, setSheet] = useState<null | 'create' | 'join'>(joinCode && !seat ? 'join' : null);
+  const [sheet, setSheet] = useState<null | 'create' | 'join'>(seat ? null : signIn ? 'create' : joinCode ? 'join' : null);
   useStandingsPolling(true);
 
   const close = () => {
     setSheet(null);
     onJoinHandled();
+    onSignInHandled();
   };
 
   return (
@@ -60,7 +75,7 @@ export function SharedGameView({ joinCode, onJoinHandled }: { joinCode: string |
           </div>
         </>
       )}
-      {sheet === 'create' && <CreateSheet onClose={close} />}
+      {sheet === 'create' && <CreateSheet setup={null} signIn={signIn} onClose={close} />}
       {sheet === 'join' && <JoinSheet initialCode={joinCode ?? ''} onClose={close} />}
     </>
   );
@@ -73,6 +88,7 @@ function Standings({ view }: { view: TableView }) {
   const [error, setError] = useState<string | null>(null);
   const ended = view.status === 'ended';
   const isHost = !!seat?.host;
+  const pageUrl = gamePageUrl(view);
 
   const act = async (fn: () => Promise<void>) => {
     setBusy(true);
@@ -92,10 +108,13 @@ function Standings({ view }: { view: TableView }) {
         <h2>{ended ? 'Final standings' : 'Game'}</h2>
         <ShareCode code={view.code} />
       </div>
+      {view.name && <p className="shared-name">{view.name}</p>}
       <p className="shared-meta muted">
         {BLOCKS[view.block].name} · {playerCountLabel(view.block, view.playerCount)} players · {astLabel(view.astMode)}
+        {view.playedOn && ` · ${playedLabel(view.playedOn)}`}
         {view.block !== game.block && ` · This phone is tracking ${BLOCKS[game.block].name}`}
       </p>
+      <RecordLine view={view} />
 
       {!ended && (
         <div className="panel shared-me">
@@ -146,16 +165,32 @@ function Standings({ view }: { view: TableView }) {
       )}
       <div className="shared-actions">
         {ended ? (
-          <button type="button" className="btn btn-block" onClick={forget}>
-            Close this game
-          </button>
+          <>
+            {pageUrl && (
+              <a className="btn btn-block" href={pageUrl} target="_blank" rel="noreferrer">
+                See the game on Mega Games
+              </a>
+            )}
+            {isHost && !view.group && seat?.creatorToken && (
+              <a className="btn btn-block" href={claimUrl(view.code, seat.creatorToken)} target="_blank" rel="noreferrer">
+                Add it to a group’s records
+              </a>
+            )}
+            <button type="button" className="btn btn-block" onClick={forget}>
+              Close this game
+            </button>
+          </>
         ) : isHost ? (
           <button
             type="button"
             className="btn btn-block btn-danger"
             disabled={busy || finishing}
             onClick={() => {
-              if (window.confirm('End the game for everyone? The final standings are saved and no one can change their score after this.'))
+              if (
+                window.confirm(
+                  `End the game for everyone? The final standings are saved${view.group ? ` in ${view.group.name}’s records` : ''} and no one can change their score after this.`,
+                )
+              )
                 void act(end);
             }}
           >
@@ -176,6 +211,26 @@ function Standings({ view }: { view: TableView }) {
         )}
       </div>
     </>
+  );
+}
+
+/** "Played 2 Dec 2026" from YYYY-MM-DD, read as a calendar day (no time zone shift). */
+function playedLabel(date: string): string {
+  const [y, m, d] = date.split('-').map(Number);
+  if (!y || !m || !d) return date;
+  return `Played ${new Date(y, m - 1, d).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}`;
+}
+
+/** Where the game is recorded on Mega Games, and who can see it there. */
+function RecordLine({ view }: { view: TableView }) {
+  if (!view.group && view.isPublic === null) return null;
+  const where = view.group ? `Recorded in ${view.group.name}` : 'Not recorded in a group';
+  const who = view.isPublic === null ? '' : view.isPublic ? ' · Public on Mega Games' : ' · Private: unlisted on Mega Games';
+  return (
+    <p className="shared-record muted">
+      {where}
+      {who}
+    </p>
   );
 }
 
@@ -333,23 +388,75 @@ function defaultNation(game: GameState | null): string {
   return civ ? (buildingById(civ)?.civ ?? '') : '';
 }
 
-function CreateSheet({ onClose }: { onClose: () => void }) {
-  const { game, dispatch } = useGame();
+/**
+ * Create a shared game, with this phone as the host. From the Game tab it shares the game this
+ * phone is tracking; from the setup screen (`setup`) it starts that game once created. Signing in
+ * to Mega Games leaves the page: the choices wait in storage and the sheet reopens with `signIn`.
+ */
+export function CreateSheet({
+  setup: setupProp,
+  signIn,
+  onCreated,
+  onClose,
+}: {
+  setup: NewGameSetup | null;
+  signIn: SignInReturn | null;
+  onCreated?: () => void;
+  onClose: () => void;
+}) {
+  const { game, dispatch } = useStore();
   const { create } = useShared();
-  const [name, setName] = useState(savedPlayerName);
-  const [nation, setNation] = useState(() => defaultNation(game));
-  const [astMode, setAstMode] = useState<SharedAstMode>(game.view.ast === 'expert' ? 'expert' : 'basic');
+  const draft0 = signIn?.draft;
+  const setup = draft0 ? draft0.setup : setupProp;
+  const block = setup?.block ?? game?.block;
+  const playerCount = setup?.playerCount ?? game?.playerCount;
+  const [name, setName] = useState(() => draft0?.playerName ?? savedPlayerName());
+  const [nation, setNation] = useState(() => draft0?.nation ?? defaultNation(game));
+  const [astMode, setAstMode] = useState<SharedAstMode>(() => draft0?.astMode ?? (game?.view.ast === 'expert' ? 'expert' : 'basic'));
+  const [gameName, setGameName] = useState(() => draft0?.gameName ?? suggestGameName());
+  const [isPublic, setIsPublic] = useState(() => draft0?.isPublic ?? false);
+  const [pass, setPass] = useState<GroupPass | null>(() => signIn?.pass ?? null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(() => (signIn?.error ? signInErrorText(signIn.error) : null));
+  const gameNameId = useId();
+  if (!block || playerCount === undefined) return null;
+
+  const draft = (): CreateDraft => ({ playerName: name.trim(), nation: nation.trim(), astMode, gameName: gameName.trim(), isPublic, setup });
+  const ready = !!name.trim() && !!nation.trim() && !!gameName.trim();
+
+  const signInNow = () => {
+    let store: Storage | null = null;
+    try {
+      store = localStorage;
+    } catch {
+      store = null;
+    }
+    if (!store) {
+      setError('This browser won’t keep your choices while you sign in. Create the game without a group.');
+      return;
+    }
+    setBusy(true);
+    const returnTo = `${location.origin}/`;
+    const url = prepareSignIn(SITE_URL, returnTo, draft(), store);
+    if (USE_MOCK) {
+      // No Mega Games to sign in to: come straight back with a pretend pass for a pretend group.
+      const state = new URL(url).searchParams.get('state')!;
+      const answer = new URLSearchParams({ mg_state: state, mg_grant: 'mock', mg_group: 'toronto', mg_group_name: 'Toronto Mega Empires (mock)' });
+      location.assign(`${returnTo}?${MOCK_SIGNIN_PARAM}=1#${answer}`);
+    } else location.assign(url);
+  };
 
   const submit = async () => {
     setBusy(true);
     setError(null);
     try {
-      await create(name.trim(), nation.trim(), astMode);
+      await create(draft(), pass);
+      if (setup) dispatch({ type: 'start', block: setup.block, playerCount: setup.playerCount, buildings: setup.buildings, heritage: setup.heritage });
       dispatch({ type: 'setView', view: { ast: astMode } });
+      onCreated?.();
       onClose();
     } catch (e) {
+      if (e instanceof PassRefused) setPass(null);
       setError(errorText(e));
       setBusy(false);
     }
@@ -358,21 +465,31 @@ function CreateSheet({ onClose }: { onClose: () => void }) {
   return (
     <Sheet
       title="Create a shared game"
-      subtitle={`${BLOCKS[game.block].name} · ${playerCountLabel(game.block, game.playerCount)} players`}
+      subtitle={`${BLOCKS[block].name} · ${playerCountLabel(block, playerCount)} players`}
       onClose={onClose}
       footer={
-        <button type="button" className="btn btn-primary" disabled={busy || !name.trim() || !nation.trim()} onClick={submit}>
-          Create
+        <button type="button" className="btn btn-primary" disabled={busy || !ready} onClick={submit}>
+          {pass ? `Create in ${pass.group.name}` : 'Create'}
         </button>
       }
     >
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          void submit();
+          if (ready) void submit();
         }}
       >
-        <PlayerFields name={name} nation={nation} setName={setName} setNation={setNation} block={game.block} taken={[]} />
+        <div className="field stack">
+          <label htmlFor={gameNameId}>Game name</label>
+          <div className="input-row">
+            <input id={gameNameId} value={gameName} maxLength={GAME_NAME_MAX} autoComplete="off" onChange={(e) => setGameName(e.target.value)} />
+            <button type="button" className="btn btn-quiet" onClick={() => setGameName((n) => suggestGameName(Math.random, n))}>
+              Another
+            </button>
+          </div>
+          <span className="hint">How the game is listed on Mega Games, with today’s date.</span>
+        </div>
+        <PlayerFields name={name} nation={nation} setName={setName} setNation={setNation} block={block} taken={[]} />
         <div className="field stack">
           <label>A.S.T. for everyone’s era</label>
           <Segmented<SharedAstMode>
@@ -385,6 +502,47 @@ function CreateSheet({ onClose }: { onClose: () => void }) {
             ]}
           />
         </div>
+        <div className="field stack">
+          <label>On Mega Games</label>
+          <Segmented<'private' | 'public'>
+            label="Visibility on Mega Games"
+            value={isPublic ? 'public' : 'private'}
+            onChange={(v) => setIsPublic(v === 'public')}
+            options={[
+              { value: 'private', label: 'Private' },
+              { value: 'public', label: 'Public' },
+            ]}
+          />
+          <span className="hint">
+            {isPublic
+              ? 'Listed on Mega Games for anyone to see.'
+              : pass
+                ? `Unlisted: only ${pass.group.name}’s members and players with the code can see it.`
+                : 'Unlisted: only players with the code can see it.'}
+          </span>
+        </div>
+        {GROUP_SIGNIN && (
+          <div className="field stack">
+            <label>Group records</label>
+            {pass ? (
+              <div className="shared-group">
+                <span className="grow">
+                  Recorded in <strong>{pass.group.name}</strong>
+                </span>
+                <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => setPass(null)}>
+                  Don’t record
+                </button>
+              </div>
+            ) : (
+              <>
+                <button type="button" className="btn btn-block" disabled={busy || !ready} onClick={signInNow}>
+                  Sign in to Mega Games
+                </button>
+                <span className="hint">Sign in to record the result in your group. Without it, the game isn’t recorded in any group.</span>
+              </>
+            )}
+          </div>
+        )}
         {error && (
           <p className="shared-error" role="alert">
             {error}
@@ -397,7 +555,7 @@ function CreateSheet({ onClose }: { onClose: () => void }) {
 }
 
 /** Join a game by its code. Used on the Game tab and on the setup screen (where there is no game yet). */
-export function JoinSheet({ initialCode, onClose }: { initialCode: string; onClose: () => void }) {
+export function JoinSheet({ initialCode, onJoined, onClose }: { initialCode: string; onJoined?: () => void; onClose: () => void }) {
   const { game, dispatch } = useStore();
   const { find: findGame, join } = useShared();
   const [code, setCode] = useState(normalizeCode(initialCode));
@@ -435,6 +593,7 @@ export function JoinSheet({ initialCode, onClose }: { initialCode: string; onClo
       const v = await join(found, name.trim(), nation.trim(), snapshot);
       if (fresh) dispatch({ type: 'start', block: v.block, playerCount: v.playerCount });
       dispatch({ type: 'setView', view: { ast: v.astMode } });
+      onJoined?.();
       onClose();
     } catch (e) {
       setError(errorText(e));

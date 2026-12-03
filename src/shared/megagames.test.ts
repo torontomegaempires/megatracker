@@ -6,7 +6,7 @@ import { BLOCKS, RULES } from '../data';
 import type { SeatSnapshot } from '../engine/standings';
 import { standings } from '../engine/standings';
 import type { SeatSetup } from './megagames';
-import { advanceSlug, EDITION, playerCountOf, seatCap, seatUpdate, toTableView, totalWith } from './megagames';
+import { advanceSlug, claimUrl, EDITION, gamePageUrl, playerCountOf, seatCap, seatUpdate, toTableView, totalWith } from './megagames';
 
 const snap = (over: Partial<SeatSnapshot> = {}): SeatSnapshot => ({ owned: [], cities: 0, astPosition: 1, buildings: null, ...over });
 const west: SeatSetup = { block: 'west', astMode: 'expert', playerCount: 7 };
@@ -59,6 +59,21 @@ describe('Mega Games mapping', () => {
 
     const done = await api.finishGame(made.game.code, made.creatorToken);
     expect(toTableView(done)!.status).toBe('ended');
+  });
+
+  it('reads the game’s name, date, visibility and group when Mega Games sends them', async () => {
+    const mock = createMockLiveApi();
+    const api = createLiveClient({ baseUrl: 'http://mock.test', fetch: mock.fetch });
+    const made = await api.createGame({ edition: EDITION.west, seat: { name: 'Ann', nation: 'Rome', ...seatUpdate(west, snap(), 0) } });
+    // A Mega Games without them, or a game still called by the old default name.
+    expect(toTableView({ ...made.game, name: 'Live game' } as typeof made.game)).toMatchObject({ name: null, playedOn: null, isPublic: null, group: null });
+
+    const group = { slug: 'toronto', name: 'Toronto Mega Empires' };
+    const v = toTableView({ ...made.game, name: 'Gilded Trireme', playedOn: '2026-12-02', isPublic: false, inGroup: true, group } as typeof made.game)!;
+    expect(v).toMatchObject({ name: 'Gilded Trireme', playedOn: '2026-12-02', isPublic: false, group });
+    expect(gamePageUrl(v)).toBe(`https://megagames.torontomegaempires.com/g/toronto/live/${made.game.code}`);
+    expect(gamePageUrl({ ...v, group: null })).toBeNull();
+    expect(claimUrl('KQ3R', 'tok')).toBe('https://megagames.torontomegaempires.com/claim/KQ3R#tok');
   });
 
   it('leaves out games for editions Megatracker doesn’t track', async () => {

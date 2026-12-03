@@ -1,0 +1,79 @@
+import { describe, expect, it } from 'vitest';
+import type { CreateDraft, StorageLike } from './connect';
+import { prepareSignIn, readSignInReturn } from './connect';
+import { GAME_NAME_MAX, GAME_NAME_WORDS, localDate, suggestGameName } from './gameNames';
+
+function memoryStorage(): StorageLike & { data: Map<string, string> } {
+  const data = new Map<string, string>();
+  return { data, getItem: (k) => data.get(k) ?? null, setItem: (k, v) => void data.set(k, v), removeItem: (k) => void data.delete(k) };
+}
+
+const draft: CreateDraft = {
+  playerName: 'Ann',
+  nation: 'Rome',
+  astMode: 'expert',
+  gameName: 'Gilded Trireme',
+  isPublic: true,
+  setup: { block: 'west', playerCount: 7, buildings: true, heritage: false },
+};
+
+/** Signs in and has "Mega Games" answer with these fragment parameters. */
+function roundTrip(answer: Record<string, string>, storage = memoryStorage(), opts: { state?: string; later?: number } = {}) {
+  const url = new URL(prepareSignIn('https://megagames.example', 'https://megatracker.example/', draft, storage, 1000));
+  const state = opts.state ?? url.searchParams.get('state')!;
+  const hash = `#${new URLSearchParams({ mg_state: state, ...answer })}`;
+  return { url, storage, result: readSignInReturn(hash, storage, 1000 + (opts.later ?? 0)) };
+}
+
+describe('signing in to Mega Games to record a game', () => {
+  it('sends the host to Mega Games with where to come back and a fresh state', () => {
+    const { url } = roundTrip({});
+    expect(url.origin + url.pathname).toBe('https://megagames.example/connect/megatracker');
+    expect(url.searchParams.get('return')).toBe('https://megatracker.example/');
+    expect(url.searchParams.get('state')).toMatch(/^[0-9a-f]{32}$/);
+  });
+
+  it('comes back with the pass, the group and the choices made before leaving', () => {
+    const { result, storage } = roundTrip({ mg_grant: 'pass-1', mg_group: 'toronto', mg_group_name: 'Toronto Mega Empires' });
+    expect(result).toEqual({ draft, pass: { grant: 'pass-1', group: { slug: 'toronto', name: 'Toronto Mega Empires' } }, error: null });
+    // The choices are used up, and the pass was never stored.
+    expect(storage.data.size).toBe(0);
+  });
+
+  it('says why when Mega Games sends no pass', () => {
+    expect(roundTrip({ mg_error: 'no_group' }).result).toEqual({ draft, pass: null, error: 'no_group' });
+    expect(roundTrip({}).result?.error).toBe('cancelled');
+  });
+
+  it('ignores an answer that is not for this phone’s sign-in, or comes too late', () => {
+    expect(roundTrip({ mg_grant: 'p', mg_group: 't', mg_group_name: 'T' }, memoryStorage(), { state: 'someone-else' }).result).toBeNull();
+    expect(roundTrip({ mg_grant: 'p', mg_group: 't', mg_group_name: 'T' }, memoryStorage(), { later: 31 * 60_000 }).result).toBeNull();
+    expect(readSignInReturn('#mg_grant=p', memoryStorage())).toBeNull();
+    expect(readSignInReturn('', memoryStorage())).toBeNull();
+  });
+
+  it('can only be used once', () => {
+    const storage = memoryStorage();
+    const url = new URL(prepareSignIn('https://megagames.example', 'https://megatracker.example/', draft, storage, 1000));
+    const hash = `#mg_state=${url.searchParams.get('state')}&mg_grant=p&mg_group=t&mg_group_name=T`;
+    expect(readSignInReturn(hash, storage, 1000)).not.toBeNull();
+    expect(readSignInReturn(hash, storage, 1000)).toBeNull();
+  });
+});
+
+describe('game names', () => {
+  it('suggests two words that fit, and a different one when asked for another', () => {
+    let n = 0;
+    const seq = () => [0, 0, 0, 0, 0.5, 0.5][n++ % 6];
+    const first = suggestGameName(seq);
+    expect(first).toBe(`${GAME_NAME_WORDS.FIRST[0]} ${GAME_NAME_WORDS.SECOND[0]}`);
+    expect(suggestGameName(seq, first)).not.toBe(first);
+    for (const a of GAME_NAME_WORDS.FIRST) for (const b of GAME_NAME_WORDS.SECOND) expect(`${a} ${b}`.length).toBeLessThanOrEqual(GAME_NAME_MAX);
+    expect(suggestGameName(() => 0.999999)).toBe(`${GAME_NAME_WORDS.FIRST.at(-1)} ${GAME_NAME_WORDS.SECOND.at(-1)}`);
+  });
+
+  it('dates a game by the phone’s own calendar day', () => {
+    expect(localDate(new Date(2026, 11, 2, 23, 30))).toBe('2026-12-02');
+    expect(localDate(new Date(2027, 0, 9, 0, 5))).toBe('2027-01-09');
+  });
+});

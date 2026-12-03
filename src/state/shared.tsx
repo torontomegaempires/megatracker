@@ -1,10 +1,14 @@
 import type { LiveGame } from '@torontomegaempires/megagames-client';
 import { isNewerView, LiveApiError, normalizeCode } from '@torontomegaempires/megagames-client';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { SeatSnapshot, SharedAstMode } from '../engine/standings';
+import type { SeatSnapshot } from '../engine/standings';
 import { snapshotOf } from '../engine/standings';
+import { newGame } from '../engine/game';
+import type { CreateDraft, GroupPass, SignInReturn } from '../shared/connect';
+import { readSignInReturn } from '../shared/connect';
+import { localDate } from '../shared/gameNames';
 import { connectLive } from '../shared/live';
-import type { SeatSetup, TableView } from '../shared/megagames';
+import type { CreateRequest, SeatSetup, TableView } from '../shared/megagames';
 import { client, EDITION, seatCap, seatUpdate, toTableView, totalWith } from '../shared/megagames';
 import type { FlushOutcome, OutboxSeat, StorageLike } from '../shared/outbox';
 import { Outbox } from '../shared/outbox';
@@ -42,7 +46,12 @@ interface Shared {
   /** Something to tell the player, e.g. that the host removed them. */
   notice: string | null;
   clearNotice: () => void;
-  create: (name: string, nation: string, astMode: SharedAstMode) => Promise<void>;
+  /**
+   * Creates a game with this phone as the host. With a pass from signing in to Mega Games it is
+   * recorded in that group. With `draft.setup` (from the setup screen) the caller starts that game
+   * on this phone once this resolves.
+   */
+  create: (draft: CreateDraft, pass: GroupPass | null) => Promise<void>;
   /** Looks up a game to join by its code. */
   find: (code: string) => Promise<TableView>;
   join: (found: TableView, name: string, nation: string, snapshot: SeatSnapshot) => Promise<TableView>;
@@ -93,9 +102,26 @@ export function takeJoinCode(): string | null {
   return code;
 }
 
+/** The query parameter the mock's pretend sign-in returns with, so the page reloads as it does coming back from Mega Games. */
+export const MOCK_SIGNIN_PARAM = 'mocksignin';
+
+/** Mega Games' answer after the host signed in to record a game (in the address's fragment), removed from the address. */
+export function takeSignInReturn(): SignInReturn | null {
+  if (!location.hash.includes('mg_state=')) return null;
+  const answer = readSignInReturn(location.hash, storage());
+  const url = new URL(location.href);
+  url.hash = '';
+  url.searchParams.delete(MOCK_SIGNIN_PARAM);
+  history.replaceState(null, '', url);
+  return answer;
+}
+
 export function savedPlayerName(): string {
   return read<string>(NAME_KEY) ?? '';
 }
+
+/** Mega Games turned down the pass from signing in: it expired, or was already used. Sign in again. */
+export class PassRefused extends Error {}
 
 /** A message for a failed call that a player can act on. */
 export function errorText(e: unknown): string {
@@ -191,7 +217,11 @@ export function SharedProvider({ children }: { children: ReactNode }) {
       switch (out.kind) {
         case 'sent':
           if (out.game) show(out.game);
-          if (out.refused) setNotice(`Mega Games didn’t accept a change: ${out.refused}`);
+          if (out.finishRefused && latest.current?.inGroup)
+            setNotice(
+              `Mega Games won’t let this phone end game ${s.code}: it was added to ${latest.current.group?.name ?? 'a group'} after it started. A recorder for the group can end it on Mega Games.`,
+            );
+          else if (out.refused) setNotice(`Mega Games didn’t accept a change: ${out.refused}`);
           setStatus('synced');
           break;
         case 'waiting':
@@ -260,22 +290,36 @@ export function SharedProvider({ children }: { children: ReactNode }) {
   }, [flush]);
 
   const create = useCallback(
-    async (name: string, nation: string, astMode: SharedAstMode) => {
-      if (!game) return;
-      const setup: SeatSetup = { block: game.block, astMode, playerCount: game.playerCount };
-      const snap = snapshotOf(game);
+    async (draft: CreateDraft, pass: GroupPass | null) => {
+      const from = draft.setup ?? game;
+      if (!from) return;
+      const setup: SeatSetup = { block: from.block, astMode: draft.astMode, playerCount: from.playerCount };
+      const snap = draft.setup ? snapshotOf(newGame(draft.setup.block, draft.setup.playerCount)) : snapshotOf(game!);
       const body = seatUpdate(setup, snap, totalWith(null, 0, setup, snap));
-      const made = await client.createGame({
-        edition: EDITION[game.block],
-        playerCount: seatCap(game.block, game.playerCount),
-        seat: { name, nation, ...body },
-      });
+      const request: CreateRequest = {
+        edition: EDITION[setup.block],
+        playerCount: seatCap(setup.block, setup.playerCount),
+        seat: { name: draft.playerName, nation: draft.nation, ...body },
+        name: draft.gameName,
+        playedOn: localDate(),
+        isPublic: draft.isPublic,
+      };
+      if (pass) request.groupGrant = pass.grant;
+      let made;
+      try {
+        made = await client.createGame(request);
+      } catch (e) {
+        if (pass && e instanceof LiveApiError && (e.status === 401 || e.status === 403))
+          throw new PassRefused('Your Mega Games sign-in has expired or was already used. Sign in again to record the game in a group.');
+        throw e;
+      }
       if (made.seat === undefined || !made.seatToken) throw new Error('Mega Games made the game without your seat. Try again.');
-      write(NAME_KEY, name);
+      write(NAME_KEY, draft.playerName);
       const s: Seat = { code: made.game.code, seat: made.seat, token: made.seatToken, creatorToken: made.creatorToken, host: true, ...setup };
       setSeat(s);
       outbox.start(s, body);
       show(made.game);
+      if (pass && !made.game.inGroup) setNotice(`Mega Games made game ${made.game.code} without recording it in ${pass.group.name}.`);
     },
     [game, setSeat, show, outbox],
   );

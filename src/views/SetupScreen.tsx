@@ -4,12 +4,27 @@ import { BLOCKS } from '../data';
 import { heritageOffer, startingCredits } from '../engine/game';
 import { Segmented } from '../components/ui';
 import { useStore } from '../state/store';
-import { JoinSheet } from './SharedGameView';
+import { CreateSheet, JoinSheet } from './SharedGameView';
+import type { SignInReturn } from '../shared/connect';
 import { versionLabel } from '../version';
 
-export function SetupScreen({ joinCode, onJoinHandled }: { joinCode: string | null; onJoinHandled: () => void }) {
+export function SetupScreen({
+  joinCode,
+  onJoinHandled,
+  signIn,
+  onSignInHandled,
+  onShared,
+}: {
+  joinCode: string | null;
+  onJoinHandled: () => void;
+  signIn: SignInReturn | null;
+  onSignInHandled: () => void;
+  /** A shared game was created or joined: the game screen opens on its Game tab. */
+  onShared: () => void;
+}) {
   const { dispatch } = useStore();
-  const [joining, setJoining] = useState(!!joinCode);
+  const [joining, setJoining] = useState(!!joinCode && !signIn);
+  const [creating, setCreating] = useState(!!signIn);
   const [block, setBlock] = useState<BlockId | null>(null);
   const [players, setPlayers] = useState<number | null>(null);
   const [buildings, setBuildings] = useState(false);
@@ -108,13 +123,29 @@ export function SetupScreen({ joinCode, onJoinHandled }: { joinCode: string | nu
         <button type="button" className="btn btn-block" onClick={() => setJoining(true)}>
           Join a shared game
         </button>
+        <button type="button" className="btn btn-block" disabled={!block || players === null} onClick={() => setCreating(true)}>
+          Create a shared game
+        </button>
+        {(!block || players === null) && <span className="muted">To create one, choose the game and player count above.</span>}
       </div>
       {joining && (
         <JoinSheet
           initialCode={joinCode ?? ''}
+          onJoined={onShared}
           onClose={() => {
             setJoining(false);
             onJoinHandled();
+          }}
+        />
+      )}
+      {creating && (
+        <CreateSheet
+          setup={block && players !== null ? { block, playerCount: players, buildings, heritage: !!offerHeritage && heritage } : null}
+          signIn={signIn}
+          onCreated={onShared}
+          onClose={() => {
+            setCreating(false);
+            onSignInHandled();
           }}
         />
       )}

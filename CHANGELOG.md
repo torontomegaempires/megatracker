@@ -10,6 +10,16 @@ The live version shows in the app (Menu, and About) and at `/version.json` on th
 
 ## [Unreleased]
 
+### Added
+
+- Create a shared game straight from the start screen, below Join.
+- A new shared game gets a name (a suggestion you can change) and today's date, and you choose whether it's public or unlisted on Mega Games.
+- After a game ends, the host's phone links to it on Mega Games, or, for a game not in a group, offers the link to add it to a group's records.
+
+### Fixed
+
+- When Mega Games won't let the host end a game that was added to a group after it started, the Game tab says a recorder can end it instead of showing an error.
+
 ## [0.11.0] - 2026-12-02
 
 ### Changed
