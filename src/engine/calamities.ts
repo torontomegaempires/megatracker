@@ -79,7 +79,7 @@ const EFFECTS: Record<RuleSet, Record<string, EffectDef>> = {
     },
     Cyclone: {
       quantities: [q('cities', 'Cities reduced', 3), q('cities2', 'Cities reduced as another player at that sea', 2)],
-      mods: { Calendar: { cities: -2, cities2: -2 }, Masonry: { cities: -1, cities2: -1 }, 'Trade Empire': { cities: 1 } },
+      mods: { Calendar: { cities: -2, cities2: -2 }, Masonry: { cities: -1, cities2: -1 }, 'Trade Empire': { cities: 1, cities2: 1 } },
     },
     'Civil Disorder': {
       quantities: [q('kept', 'Cities not reduced', 3, { higherIsBetter: true })],

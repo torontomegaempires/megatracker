@@ -29,6 +29,10 @@ describe('calamity effects', () => {
     expect(values({ ...g, owned: ['Agriculture', 'Pottery'] }, 'Famine').Damage).toEqual(['10', 'normal']);
     // Keeping more is better.
     expect(values({ ...g, owned: ['Democracy'] }, 'Civil War')['Unit points you keep']).toEqual(['45', 'better']);
+    expect(values({ ...g, owned: ['Trade Empire'] }, 'Cyclone')).toEqual({
+      'Cities reduced': ['4', 'worse'],
+      'Cities reduced as another player at that sea': ['3', 'worse'],
+    });
     expect(values({ ...g, owned: ['Naval Warfare'] }, 'Civil Disorder')['Cities not reduced']).toEqual(['2', 'worse']);
   });
 
