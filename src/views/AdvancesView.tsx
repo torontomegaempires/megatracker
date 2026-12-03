@@ -3,10 +3,12 @@ import type { Advance } from '../data';
 import { buildingById, COLOR_NAMES, COLORS, SPECIAL_BUILDING_VP } from '../data';
 import type { FilterId, GameState, SortId } from '../engine/game';
 import { isBarred } from '../engine/game';
-import { chainDiscount, cost, costSummary, funds, onGoal, payment, SPECIAL_BUILDING_NAME, visibleAdvances, worsenedCalamities } from '../engine/selectors';
+import { chainDiscount, cost, costSummary, funds, onGoal, SPECIAL_BUILDING_NAME, visibleAdvances, worsenedCalamities } from '../engine/selectors';
 import { Icon } from '../components/Icon';
 import { advanceColors, GREY_FIELD } from '../components/ui';
+import { reviewSpend, suggestSpend } from '../engine/spend';
 import { useGame } from '../state/store';
+import { PaySheet, spendText } from './PaySheet';
 import { BuildingSheet } from './Sheets';
 
 const FILTERS: { id: FilterId; label: string }[] = [
@@ -338,16 +340,17 @@ export function AdvanceRow({
 
 export function Cart() {
   const { game, dispatch } = useGame();
+  const [paying, setPaying] = useState(false);
   const summary = costSummary(game);
   const building = summary.building;
   if (summary.lines.length === 0 && !building) return null;
   const available = funds(game);
   const remaining = available - summary.total;
-  const paid = payment(game);
-  const paidWith = [
-    ...paid.sets.map((s) => `${s.commodity.name} ${s.value}`),
-    ...(paid.treasury > 0 ? [`Treasury ${paid.treasury}${paid.treasuryValue !== paid.treasury ? ` (worth ${paid.treasuryValue})` : ''}`] : []),
-  ];
+  // A free pick costs nothing; otherwise Buy needs enough funds.
+  const short = game.freePick ? 0 : Math.max(0, -remaining);
+  const spend = game.freePick || short > 0 ? null : suggestSpend(game);
+  const plan = spend ? reviewSpend(game, spend) : null;
+  const paidWith = spend ? spendText(spend) : '';
   const notes: string[] = [];
   for (const l of summary.lines) {
     if (l.advance.bonus) notes.push(l.advance.bonus);
@@ -386,10 +389,8 @@ export function Cart() {
           <strong>{summary.total}</strong> <span className="sub">total</span>
           <div className="sub">
             {summary.libraryDiscount > 0 && <>Library saves {summary.libraryDiscount}. </>}
-            {available > 0 && (
-              <span className={remaining < 0 ? 'bad' : undefined}>
-                {remaining < 0 ? `${-remaining} over your funds` : `${remaining} left over`}
-              </span>
+            {!game.freePick && (
+              <span className={short > 0 ? 'bad' : undefined}>{short > 0 ? `${short} short of funds` : `${remaining} to spare`}</span>
             )}
           </div>
         </div>
@@ -403,17 +404,23 @@ export function Cart() {
         >
           Clear
         </button>
-        <button type="button" className="btn btn-primary btn-buy" onClick={() => dispatch({ type: 'buy' })}>
+        <button type="button" className="btn btn-primary btn-buy" disabled={short > 0} onClick={() => (game.freePick ? dispatch({ type: 'buy' }) : setPaying(true))}>
           {game.freePick ? 'Take' : `Buy ${summary.lines.length + (building ? 1 : 0)}`}
         </button>
       </div>
-      {summary.total > 0 && remaining >= 0 && paidWith.length > 0 && <p className="cart-pay">Pay with {paidWith.join(', ')}</p>}
+      {paidWith && <p className="cart-pay">Pay with {paidWith}</p>}
+      {plan && plan.left > plan.limit && (
+        <p className="cart-pay bad">
+          Your hand would have {plan.left} cards; the limit is {plan.limit}.
+        </p>
+      )}
       {(notes.length > 0 || !game.freePick) && (
         <p className="cart-warn">
           {notes.join(' ')}
           {!game.freePick && notes.length === 0 && 'Buy once per turn: add everything you want first.'}
         </p>
       )}
+      {paying && <PaySheet onClose={() => setPaying(false)} />}
     </section>
   );
 }

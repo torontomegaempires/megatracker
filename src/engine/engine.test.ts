@@ -3,11 +3,18 @@ import { BLOCKS, blockParts, buildingsIn, nationsByAst, commoditiesFor, contrast
 import { choiceReady, choiceTap } from './credits';
 import type { GameState } from './game';
 import { heritageOffer, loadBuildings, loadFunding, loadHeritage, loadGoal, loadView, newGame, PLAYER_COUNTS, playerCountLabel, reducer, zeroCredits } from './game';
-import { astStatus, bestSubstitution, buildingPoints, cost, costSummary, funds, fundsBreakdown, goalProgress, payment, potentialCities, specialAbilities, tradeCardCost, victoryPoints, visibleAdvances, worsenedCalamities } from './selectors';
+import { handLimit, reviewSpend, suggestSpend } from './spend';
+import { astStatus, bestSubstitution, buildingPoints, cost, costSummary, funds, fundsBreakdown, goalProgress, potentialCities, specialAbilities, tradeCardCost, victoryPoints, visibleAdvances, worsenedCalamities } from './selectors';
 
 const adv = (s: GameState, n: string) => rulesFor(s.block).byName.get(n)!;
 const consider = (s: GameState, ...names: string[]) => names.reduce((g, name) => reducer(g, { type: 'toggleConsider', name }), s);
-const buy = (s: GameState, ...names: string[]) => reducer(consider(s, ...names), { type: 'buy' });
+/** Buy with whatever is in hand, or, for tests that aren't about paying, with treasury to spare. */
+const checkout = (s: GameState) => {
+  if (s.freePick || funds(s) >= costSummary(s).total) return reducer(s, { type: 'buy' });
+  const rich = reducer({ ...s, funding: { ...s.funding, treasury: 999 } }, { type: 'buy' });
+  return { ...rich, funding: s.funding };
+};
+const buy = (s: GameState, ...names: string[]) => checkout(consider(s, ...names));
 
 describe('data', () => {
   it('gives every commodity card its printed colour', () => {
@@ -148,7 +155,7 @@ describe('buying', () => {
     expect(visibleAdvances(g).advances.every((a) => a.price < 100 && a.colors.includes('green'))).toBe(true);
     g = consider(g, 'Astronavigation');
     expect(costSummary(g).total).toBe(0);
-    g = reducer(g, { type: 'buy' });
+    g = checkout(g);
     expect(g.freePick).toBeNull();
     expect(g.owned).toContain('Astronavigation');
   });
@@ -345,38 +352,54 @@ describe('trade hand', () => {
     expect(bestSubstitution(hand({ ...newGame('fareast', 5), owned: ['Trade Empire'] }, { 'fe-bamboo': 3, 'fe-terracotta': 1 }))).toBeNull();
   });
 
-  it('turns in unheld cards when buying, keeps held ones, and spends only the treasury needed', () => {
-    let g = hand(newGame('west', 0), { fish: 2, gold: 2 }); // 12 + 36 held
-    g = reducer(g, { type: 'toggleHeld', id: 'gold' });
-    g = reducer(g, { type: 'setTreasury', treasury: 50 });
-    const price = costSummary(consider(g, 'Pottery')).total;
-    g = buy(g, 'Pottery');
-    expect(g.funding.hand).toEqual({ gold: 2 });
-    expect(g.funding.held).toEqual([]);
-    expect(g.funding.treasury).toBe(50 - (price - 12));
-  });
-
-  it('shows how a purchase is paid: every set not kept, then the treasury needed', () => {
+  it('spends treasury first and leaves the cards, kept or not, in hand', () => {
     let g = hand(newGame('west', 0), { fish: 2, gold: 2 }); // 12 + 36 kept
     g = reducer(g, { type: 'toggleHeld', id: 'gold' });
-    g = reducer(g, { type: 'setTreasury', treasury: 50 });
-    g = consider(g, 'Pottery');
-    const price = costSummary(g).total;
-    const paid = payment(g);
-    expect(paid.sets.map((s) => [s.commodity.id, s.value])).toEqual([['fish', 12]]);
-    expect(paid.treasury).toBe(price - 12);
-    expect(paid.treasuryValue).toBe(price - 12);
+    g = reducer(g, { type: 'setTreasury', treasury: 100 });
+    const price = costSummary(consider(g, 'Pottery')).total;
+    g = buy(g, 'Pottery');
+    expect(g.funding).toEqual({ hand: { fish: 2, gold: 2 }, held: [], treasury: 100 - price });
   });
 
-  it('counts doubled treasury in the payment and spends none when cards cover it', () => {
-    let g = { ...newGame('west', 0), owned: ['Mining'] };
+  it('turns in only the cards the treasury cannot cover', () => {
+    let g = hand(newGame('west', 0), { fish: 2, gold: 3 }); // 12 + 81
     g = reducer(g, { type: 'setTreasury', treasury: 40 });
-    g = consider(g, 'Pottery');
-    const price = costSummary(g).total;
-    expect(payment(g)).toMatchObject({ sets: [], treasury: Math.ceil(price / 2), treasuryValue: Math.ceil(price / 2) * 2 });
-    g = hand(g, { gold: 3 });
-    expect(payment(g)).toMatchObject({ treasury: 0, treasuryValue: 0 });
-    expect(payment(g).sets[0].value).toBe(fundsBreakdown(g).cards);
+    g = consider(g, 'Pottery'); // 60
+    expect(suggestSpend(g)).toEqual({ cards: { fish: 2, gold: 1 }, treasury: 40 - 1 });
+  });
+
+  it('turns in enough cards to get down to the hand limit', () => {
+    let g = hand(newGame('west', 0), { ochre: 6, fish: 4 });
+    g = consider(reducer(g, { type: 'setTreasury', treasury: 60 }), 'Pottery'); // 60
+    const spend = suggestSpend(g);
+    // Two Ochre (the cheapest to lose) bring 10 cards down to 8; they count 36 - 16 = 4.
+    expect(spend).toEqual({ cards: { ochre: 2 }, treasury: 56 });
+    expect(reviewSpend(g, spend)).toMatchObject({ left: 8, limit: 8, ok: true });
+  });
+
+  it('raises the hand limit with Roadbuilding, including one being bought', () => {
+    expect(handLimit(newGame('west', 0))).toBe(8);
+    expect(handLimit(consider(newGame('west', 0), 'Roadbuilding'))).toBe(9);
+    expect(handLimit({ ...newGame('fareast', 5), owned: ['Horsemanship'] })).toBe(7);
+    expect(handLimit({ ...newGame('fareast', 5), owned: ['Paper Money', 'Postal System'] })).toBe(10);
+  });
+
+  it('does not buy without the funds, or with a payment that leaves too many cards', () => {
+    const poor = consider(hand(newGame('west', 0), { fish: 2 }), 'Pottery');
+    expect(reducer(poor, { type: 'buy' })).toBe(poor);
+    const kept = reducer(consider(reducer(hand(newGame('west', 0), { ochre: 9 }), { type: 'toggleHeld', id: 'ochre' }), 'Pottery'), { type: 'setTreasury', treasury: 60 });
+    expect(reducer(kept, { type: 'buy' })).toBe(kept);
+    const adjusted = reducer(kept, { type: 'buy', spend: { cards: { ochre: 1 }, treasury: 59 } });
+    expect(adjusted.funding).toEqual({ hand: { ochre: 8 }, held: [], treasury: 1 });
+    expect(reducer(kept, { type: 'buy', spend: { cards: { ochre: 1 }, treasury: 61 } })).toBe(kept);
+  });
+
+  it('suggests a payment quickly from a large, varied hand', () => {
+    const ids = commoditiesFor('west', 15).slice(0, 18).map((c) => [c.id, 1] as const);
+    const g = consider(reducer(hand(newGame('west', 15), Object.fromEntries(ids)), { type: 'setTreasury', treasury: 5 }), 'Pottery');
+    const start = performance.now();
+    suggestSpend(g);
+    expect(performance.now() - start).toBeLessThan(1000);
   });
 
   it('spends doubled treasury at half the tokens, rounding up', () => {
@@ -444,7 +467,7 @@ describe('special buildings', () => {
     g = reducer(g, { type: 'setBuildings', buildings: { era: 'lia' } });
     g = consider(g, 'Pottery');
     expect(costSummary(g).total).toBe(50 + cost(g, adv(g, 'Pottery')));
-    g = reducer(g, { type: 'buy' });
+    g = checkout(g);
     expect(g.owned).toEqual(['Pottery']);
     // Which building it is gets chosen after the purchase.
     expect(g.queue[0]).toEqual({ kind: 'building' });
@@ -480,7 +503,7 @@ describe('special buildings', () => {
     const listed = (g: GameState) => visibleAdvances(g).items.some((i) => i.kind === 'building');
     let g = reducer(withBuildings(), { type: 'toggleBuildingGoal' });
     g = reducer(g, { type: 'toggleSpecialBuilding' });
-    g = reducer(reducer(g, { type: 'buy' }), { type: 'chooseBuilding', id: 'rome' });
+    g = reducer(checkout(g), { type: 'chooseBuilding', id: 'rome' });
     expect(listed(reducer(g, { type: 'setView', view: { filter: 'goal' } }))).toBe(false);
     const gone = reducer(g, { type: 'sacrificeBuilding', id: 'rome' });
     expect(listed(reducer(gone, { type: 'setView', view: { filter: 'unowned' } }))).toBe(true);
@@ -498,7 +521,7 @@ describe('special buildings', () => {
   it('can be bought without any Advances, paying from the treasury', () => {
     let g = reducer(withBuildings(), { type: 'setBuildings', buildings: { era: 'lba' } });
     g = reducer(reducer(g, { type: 'toggleSpecialBuilding' }), { type: 'setTreasury', treasury: 50 });
-    g = reducer(g, { type: 'buy' });
+    g = checkout(g);
     g = reducer(g, { type: 'chooseBuilding', id: 'rome' });
     expect(g.buildings.owned).toBe('rome');
     expect(g.funding.treasury).toBe(10);
@@ -509,7 +532,7 @@ describe('special buildings', () => {
     expect(reducer(g, { type: 'toggleSpecialBuilding' }).buildings.considering).toBe(false);
     expect(reducer(newGame('west', 5), { type: 'toggleSpecialBuilding' }).buildings.considering).toBe(false);
     g = reducer(withBuildings(), { type: 'toggleSpecialBuilding' });
-    g = reducer(g, { type: 'buy' });
+    g = checkout(g);
     g = control(g, 'hatti');
     expect(reducer(g, { type: 'chooseBuilding', id: 'hatti' }).buildings.owned).toBeNull();
   });
@@ -557,10 +580,17 @@ describe('special buildings', () => {
   it('removes sacrificed buildings when buying, and ownership with them', () => {
     let g = reducer(withBuildings(), { type: 'setOwnedBuilding', id: 'hellas' });
     g = control(g, 'rome');
-    g = hand(g, { resin: 4 });
+    g = hand(g, { resin: 2 }); // 28, or 63 with a building as a third Resin
     g = reducer(g, { type: 'toggleSacrifice', id: 'hellas' });
     g = buy(g, 'Pottery');
     expect(g.buildings).toMatchObject({ owned: null, controlled: ['rome'], sacrificing: [] });
+  });
+
+  it('keeps a marked building when the purchase does not need it', () => {
+    let g = reducer(withBuildings(), { type: 'setOwnedBuilding', id: 'hellas' });
+    g = reducer(hand(g, { resin: 4 }), { type: 'toggleSacrifice', id: 'hellas' });
+    g = buy(g, 'Pottery');
+    expect(g.buildings).toMatchObject({ owned: 'hellas', controlled: ['hellas'], sacrificing: [] });
   });
 
   it('sacrifices an owned building to soften a calamity', () => {

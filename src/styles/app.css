@@ -2633,3 +2633,51 @@ a.btn {
     transition: none;
   }
 }
+
+/* ------------------------------------------------------- confirm purchase */
+.pay-total .pay-hand,
+.pay-total .pay-problem {
+  margin: 6px 0 0;
+  font-size: 14px;
+}
+
+.pay-total .pay-hand b {
+  font-size: 18px;
+}
+
+.pay-list {
+  margin-top: 10px;
+}
+
+.pay-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+}
+
+.pay-row .row-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.pay-spend {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.pay-label {
+  font-family: var(--font-card);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+
+.pay-note {
+  font-size: 14px;
+  margin: 10px 2px 0;
+}

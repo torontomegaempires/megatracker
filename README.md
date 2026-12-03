@@ -14,7 +14,8 @@ calculations — with a new interface. Group-specific enhancements will be added
   unowned / affordable / nearly affordable / goal, sort by cost, VP, value, chains and more.
   Advances on your goal are flagged.
   Add Advances to a purchase, see the total (including Library's discount) against the funds
-  you entered, then buy once per turn.
+  you entered, then buy once per turn. Buying spends only what the cost needs, treasury first
+  (more cards only to get down to your hand limit), and you confirm or change the payment first.
 - **Credits and VP** — face credits are added automatically; extra-credit choices
   (Monument, Written Record, The Four Arts, Literature, Paper Money, Movable Type Printing)
   and free picks (Anatomy, Primal Philosophy) are walked through step by step.

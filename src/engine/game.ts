@@ -1,6 +1,7 @@
 import type { BlockId, Credits, Era, ExtraCredit } from '../data';
 import { BLOCKS, buildingIn, COLORS, ERAS, rulesFor } from '../data';
-import { buildingsOn, freePickMatches, fundsBreakdown, payment } from './selectors';
+import { buildingsOn, freePickMatches } from './selectors';
+import { reviewSpend, suggestSpend, type Spend } from './spend';
 
 export type FilterId = 'unowned' | 'affordable' | 'almostAffordable' | 'goal' | 'owned' | 'all';
 export type SortId = 'alpha' | 'cost' | 'vp' | 'economy' | 'discount' | 'color' | 'chains';
@@ -246,7 +247,8 @@ export function newGame(block: BlockId, playerCount: number, buildings = false, 
 export type Action =
   | { type: 'toggleConsider'; name: string }
   | { type: 'clearConsider' }
-  | { type: 'buy' }
+  /** Without `spend`, the suggested payment is made. */
+  | { type: 'buy'; spend?: Spend }
   | { type: 'toggleGoal'; name: string }
   | { type: 'clearGoal' }
   | { type: 'skipFreePick' }
@@ -293,12 +295,18 @@ export function isBarred(state: GameState, name: string): boolean {
   return !!a?.warningTFA && COLORS.every((c) => state.credits[c] < 10);
 }
 
-function buy(state: GameState): GameState {
+function buy(state: GameState, chosen?: Spend): GameState {
   const rules = rulesFor(state.block);
   const purchases = state.considering.map((n) => rules.byName.get(n)!).filter(Boolean);
   const on = buildingsOn(state);
   const building = on && state.buildings.considering;
   if (purchases.length === 0 && !building) return state;
+
+  // A free pick costs nothing and leaves your hand alone. Otherwise the payment has to cover the
+  // cost and leave no more cards than the hand limit.
+  const spend = state.freePick ? { cards: {}, treasury: 0 } : (chosen ?? suggestSpend(state));
+  const paid = state.freePick ? null : reviewSpend(state, spend);
+  if (paid && !paid.ok) return state;
 
   const owned = [...state.owned, ...purchases.map((a) => a.name)];
   const face = purchases.reduce((acc, a) => addCredits(acc, a.credits), zeroCredits());
@@ -315,20 +323,23 @@ function buy(state: GameState): GameState {
     if (available) freePick = 'cheapScience';
   }
 
-  // Turn in every commodity that isn't kept, then only as much treasury as the rest of the cost needs.
-  const treasury = state.funding.treasury - payment(state).treasury;
-  // Cultural Heritage is discarded once it adds to a set; a sacrificed building takes the first place.
-  const cards = fundsBreakdown(state).buildingCards;
-  const heritageSpent = state.heritage.has && state.heritage.use && !!cards && cards.used > cards.sacrificed;
-  const heritage = heritageSpent ? { ...state.heritage, has: false, use: false } : state.heritage;
-  const hand = Object.fromEntries(state.funding.held.map((id) => [id, state.funding.hand[id] ?? 0]).filter(([, n]) => n));
+  // Turn in only what the payment names; everything else stays in hand.
+  const treasury = state.funding.treasury - spend.treasury;
+  // Cultural Heritage is discarded only when it added to a set.
+  const heritage = paid?.heritage ? { ...state.heritage, has: false, use: false } : state.heritage;
+  const hand = Object.fromEntries(
+    Object.entries(state.funding.hand)
+      .map(([id, n]) => [id, n - (spend.cards[id] ?? 0)] as const)
+      .filter(([, n]) => n > 0),
+  );
+  const held = state.freePick ? state.funding.held : [];
 
   const filter = state.view.filter === 'affordable' || state.view.filter === 'almostAffordable' ? 'unowned' : state.view.filter;
 
   // Sacrificed buildings leave the board; a new one is owned and, standing by your city, controlled.
   let buildings = state.buildings;
-  if (on) {
-    const gone = buildings.sacrificing.filter((id) => buildings.controlled.includes(id));
+  if (on && paid) {
+    const gone = paid.buildings;
     const controlled = buildings.controlled.filter((id) => !gone.includes(id));
     const owned = buildings.owned && gone.includes(buildings.owned) ? null : buildings.owned;
     buildings = { ...buildings, owned, controlled, considering: false, sacrificing: [] };
@@ -340,7 +351,7 @@ function buy(state: GameState): GameState {
     heritage,
     owned,
     considering: [],
-    funding: { hand, held: [], treasury },
+    funding: { hand, held, treasury },
     freePick,
     queue: [...state.queue, ...choices, ...(building ? [{ kind: 'building' as const }] : []), { kind: 'face', credits: face }],
     view: { ...state.view, filter },
@@ -373,7 +384,7 @@ export function reducer(state: GameState, action: Action): GameState {
     case 'clearCalamities':
       return { ...state, calamities: [] };
     case 'buy':
-      return buy(state);
+      return buy(state, action.spend);
     case 'toggleGoal': {
       const { name } = action;
       if (state.goal.includes(name)) return { ...state, goal: state.goal.filter((n) => n !== name) };
