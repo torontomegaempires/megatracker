@@ -61,8 +61,17 @@ https://megagames.torontomegaempires.com. Set it to a URL (for example a Mega Ga
 
 How the Game tab uses the API (`src/shared/megagames.ts`, `src/state/shared.tsx`):
 
-- The host creates a game for the edition, with room for the top of the player-count range; the
-  creator token (to end the game or remove a nation) and each seat token stay on that phone.
+- The host creates a game, from the Game tab or the setup screen, for the edition, with room for
+  the top of the player-count range. It carries a name (a suggested two-word name the host can
+  change), the phone's date as the played date, and whether it is public or unlisted on Mega Games.
+  The creator token (to end the game or remove a nation) and each seat token stay on that phone.
+- To record the game in a group, the host signs in to Mega Games (`src/shared/connect.ts`): the
+  phone goes to Mega Games' `/connect/megatracker`, which signs them in, has them pick a group they
+  can record for and sends them back with a single-use pass in the address's fragment; the create
+  sheet's choices wait in localStorage meanwhile. The pass goes with the create, and is never kept.
+  This needs Mega Games' sign-in page, so it is on with the mock and otherwise only when
+  `VITE_MEGAGAMES_SIGNIN=on`. Without signing in, the game isn't in a group; after it ends, the
+  host's phone offers Mega Games' claim link to add it to a group's records.
 - Each seat saves its snapshot in the seat's `state`, so every phone scores the table the same way
   with `src/engine/standings.ts`; it also sends its score, cities, A.S.T. position and, for The
   West and The East, its Advances, for Mega Games' records.

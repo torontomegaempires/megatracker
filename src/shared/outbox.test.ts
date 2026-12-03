@@ -230,6 +230,20 @@ describe('offline queue', () => {
     expect(box.pending(seat)).toBe(0);
   });
 
+  it('says when the server refused to end the game, so the phone can explain why', async () => {
+    const fake: Pick<LiveClient, 'updateSeat' | 'finishGame'> = {
+      updateSeat: async () => ({}) as LiveGame,
+      finishGame: async () => {
+        throw new LiveApiError(403, 'That token doesn’t allow this.');
+      },
+    };
+    const seat: OutboxSeat = { code: 'ABCD', seat: 1, token: 'x', creatorToken: 'y' };
+    const box = new Outbox(fake, storage);
+    box.finish(seat);
+    expect(await box.flush(seat)).toEqual({ kind: 'sent', game: null, refused: 'That token doesn’t allow this.', finishRefused: true });
+    expect(box.finishing(seat)).toBe(false);
+  });
+
   it('waits after a rate limit instead of dropping the save', async () => {
     const fake: Pick<LiveClient, 'updateSeat' | 'finishGame'> = {
       updateSeat: async () => {

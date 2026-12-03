@@ -2328,6 +2328,35 @@ div.shared-sync {
   font-size: 13px;
 }
 
+.shared-name {
+  margin: -6px 2px 4px;
+  font-family: var(--font-card);
+  font-weight: 700;
+  font-size: 18px;
+}
+
+.shared-record {
+  margin: -8px 2px 12px;
+  font-size: 13px;
+}
+
+a.btn {
+  color: inherit;
+  text-decoration: none;
+}
+
+.input-row,
+.shared-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.input-row input {
+  flex: 1;
+  min-width: 0;
+}
+
 .share-code {
   display: inline-flex;
   flex-direction: column;

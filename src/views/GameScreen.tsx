@@ -12,6 +12,7 @@ import { useTheme, type Theme } from '../state/theme';
 import { APP_BUILT_AT, APP_COMMIT, APP_VERSION, versionLabel } from '../version';
 import { AdvancesView, Cart } from './AdvancesView';
 import { SharedGameView } from './SharedGameView';
+import type { SignInReturn } from '../shared/connect';
 import { CalamitiesView, CitiesView, SpecialsView, TradeView } from './OtherViews';
 import { AdvanceSheet, CalamitySheet, CreditChoiceSheet, EraSheet, NationSheet } from './Sheets';
 
@@ -66,9 +67,21 @@ function EraButton({ onClick }: { onClick: () => void }) {
 
 type Overlay = null | { kind: 'nation' } | { kind: 'era' } | { kind: 'menu' } | { kind: 'about' } | { kind: 'advance'; name: string } | { kind: 'calamity'; name: string };
 
-export function GameScreen({ joinCode, onJoinHandled }: { joinCode: string | null; onJoinHandled: () => void }) {
+export function GameScreen({
+  joinCode,
+  onJoinHandled,
+  signIn,
+  onSignInHandled,
+  openGame,
+}: {
+  joinCode: string | null;
+  onJoinHandled: () => void;
+  signIn: SignInReturn | null;
+  onSignInHandled: () => void;
+  openGame: boolean;
+}) {
   const { game } = useGame();
-  const [tab, setTab] = useState<Tab>(joinCode ? 'game' : 'advances');
+  const [tab, setTab] = useState<Tab>(joinCode || signIn || openGame ? 'game' : 'advances');
   const [overlay, setOverlay] = useState<Overlay>(null);
   const [focusHand, setFocusHand] = useState(false);
   const clearFocusHand = useCallback(() => setFocusHand(false), []);
@@ -122,7 +135,7 @@ export function GameScreen({ joinCode, onJoinHandled }: { joinCode: string | nul
         {tab === 'cities' && <CitiesView onPurchase={() => setTab('advances')} />}
         {tab === 'trade' && <TradeView focusHand={focusHand} onFocused={clearFocusHand} />}
         {tab === 'calamities' && <CalamitiesView onOpen={(name) => setOverlay({ kind: 'calamity', name })} />}
-        {tab === 'game' && <SharedGameView joinCode={joinCode} onJoinHandled={onJoinHandled} />}
+        {tab === 'game' && <SharedGameView joinCode={joinCode} onJoinHandled={onJoinHandled} signIn={signIn} onSignInHandled={onSignInHandled} />}
         {tab === 'specials' && <SpecialsView onActivated={(toAdvances) => toAdvances && setTab('advances')} />}
       </main>
 
