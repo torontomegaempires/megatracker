@@ -10,6 +10,10 @@ The live version shows in the app (Menu, and About) and at `/version.json` on th
 
 ## [Unreleased]
 
+### Changed
+
+- Creating or joining a shared game now has you tap your nation from the same colored list, in A.S.T. order, as choosing your nation elsewhere. When joining, nations other players already have aren't offered.
+
 ## [0.14.0] - 2026-12-03
 
 ### Added

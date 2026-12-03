@@ -1,5 +1,5 @@
 import { useState, type CSSProperties, type ReactNode } from 'react';
-import type { Advance, Color, Credits } from '../data';
+import type { Advance, Color, Credits, SpecialBuilding } from '../data';
 import { COLOR_NAMES, COLORS, contrastRatio, nationByName } from '../data';
 import { Icon } from './Icon';
 
@@ -151,4 +151,35 @@ export function NationSwatch({ nation }: { nation: string }) {
   const color = nationByName(nation)?.color;
   if (!color) return null;
   return <span className="nation-swatch" style={{ background: color }} aria-hidden />;
+}
+
+/**
+ * Nations to choose from, listed in A.S.T. order, each on its token color. Used wherever a
+ * player picks their nation, so every chooser looks and works the same.
+ */
+export function NationList({
+  nations,
+  selected,
+  onPick,
+  label = 'Nation',
+}: {
+  nations: SpecialBuilding[];
+  /** The id of the nation picked, if any. */
+  selected: string | undefined;
+  onPick: (n: SpecialBuilding) => void;
+  label?: string;
+}) {
+  return (
+    <ul className="nation-list" aria-label={label}>
+      {nations.map((n) => (
+        <li key={n.id}>
+          <button type="button" className="nation-option" style={nationStyle(n.color)} aria-pressed={selected === n.id} onClick={() => onPick(n)}>
+            <span className="nation-ast num">{n.ast}</span>
+            <span className="nation-name">{n.civ}</span>
+            {selected === n.id && <Icon name="check" />}
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
 }
