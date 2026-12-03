@@ -2486,3 +2486,150 @@ a.btn {
   margin-right: -6px;
   color: var(--ink-2);
 }
+
+/* --------------------------------------------------- calamities to resolve */
+.rows > li.cal-row {
+  display: flex;
+  align-items: stretch;
+  transition: transform 120ms ease, box-shadow 120ms ease;
+}
+
+.cal-row .row-btn {
+  padding-left: 4px;
+}
+
+.cal-pick {
+  flex: none;
+  display: grid;
+  place-items: start center;
+  padding: 10px 6px 10px 12px;
+  border: 0;
+  background: transparent;
+}
+
+.cal-pick .stack-num .icon {
+  width: 20px;
+  height: 20px;
+  stroke-width: 3;
+}
+
+/* Picked: the card lifts out of the list, as an Advance in the purchase does */
+.rows > li.cal-row.picked {
+  transform: translateX(6px);
+  box-shadow: var(--lift-high), 0 0 0 2px var(--ink);
+}
+
+.cal-item .cart-field {
+  background: var(--card-2);
+  min-width: 44px;
+}
+
+.cal-item .stack-num {
+  width: 28px;
+  height: 28px;
+  font-size: 18px;
+}
+
+.effect-values {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.effect-values li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 10px;
+  border-radius: var(--r-card);
+  background: var(--card-2);
+}
+
+.ev-label {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+}
+
+.ev-why {
+  display: block;
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+
+.ev-value {
+  flex: none;
+  text-align: right;
+  font-family: var(--font-card);
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.05;
+}
+
+.ev-base {
+  display: block;
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-2);
+}
+
+.ev-note .good,
+.ev-note .bad {
+  font-weight: 600;
+}
+
+.resolve-steps {
+  list-style: none;
+  margin: -3px -3px 11px;
+  padding: 3px;
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.resolve-steps button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 10px 0 4px;
+  border: 0;
+  border-radius: var(--r-card);
+  background: var(--card-2);
+  color: var(--ink);
+  font-family: var(--font-card);
+  font-size: 16px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.resolve-steps .stack-num {
+  width: 28px;
+  height: 28px;
+  font-size: 17px;
+}
+
+.resolve-steps .stack-num .icon {
+  width: 16px;
+  height: 16px;
+  stroke-width: 3;
+}
+
+.resolve-steps li[aria-current='step'] button {
+  box-shadow: 0 0 0 2px var(--ink);
+  background: var(--card);
+}
+
+.resolve-steps button.done {
+  color: var(--ink-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rows > li.cal-row {
+    transition: none;
+  }
+}

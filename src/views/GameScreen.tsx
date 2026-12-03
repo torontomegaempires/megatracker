@@ -13,8 +13,8 @@ import { APP_BUILT_AT, APP_COMMIT, APP_VERSION, versionLabel } from '../version'
 import { AdvancesView, Cart } from './AdvancesView';
 import { SharedGameView } from './SharedGameView';
 import type { SignInReturn } from '../shared/connect';
-import { CalamitiesView, CitiesView, SpecialsView, TradeView } from './OtherViews';
-import { AdvanceSheet, CalamitySheet, CreditChoiceSheet, EraSheet, NationSheet } from './Sheets';
+import { CalamitiesView, CalamityTray, CitiesView, SpecialsView, TradeView } from './OtherViews';
+import { AdvanceSheet, CalamitySheet, CreditChoiceSheet, EraSheet, NationSheet, ResolveSheet } from './Sheets';
 
 type Tab = 'advances' | 'cities' | 'trade' | 'calamities' | 'specials' | 'game';
 const TABS: { id: Tab; label: string; icon: IconName }[] = [
@@ -65,7 +65,7 @@ function EraButton({ onClick }: { onClick: () => void }) {
   );
 }
 
-type Overlay = null | { kind: 'nation' } | { kind: 'era' } | { kind: 'menu' } | { kind: 'about' } | { kind: 'advance'; name: string } | { kind: 'calamity'; name: string };
+type Overlay = null | { kind: 'nation' } | { kind: 'era' } | { kind: 'menu' } | { kind: 'about' } | { kind: 'advance'; name: string } | { kind: 'calamity'; name: string } | { kind: 'resolve' };
 
 export function GameScreen({
   joinCode,
@@ -88,6 +88,7 @@ export function GameScreen({
   const close = () => setOverlay(null);
   const summary = costSummary(game);
   const showCart = tab === 'advances' && (summary.lines.length > 0 || !!summary.building);
+  const showTray = tab === 'calamities' && game.calamities.length > 0;
   const specials = specialAbilities(game).length;
 
   return (
@@ -122,7 +123,7 @@ export function GameScreen({
         <AstBar />
       </header>
 
-      <main className={`main${showCart ? ' has-cart' : ''}`}>
+      <main className={`main${showCart || showTray ? ' has-cart' : ''}`}>
         {tab === 'advances' && (
           <AdvancesView
             onOpen={(name) => setOverlay({ kind: 'advance', name })}
@@ -141,6 +142,7 @@ export function GameScreen({
 
       <div className="bottom">
         {showCart && <Cart />}
+        {showTray && <CalamityTray onResolve={() => setOverlay({ kind: 'resolve' })} />}
         <nav className="tabbar" aria-label="Sections">
           {TABS.map((t) => (
             <button key={t.id} type="button" className="tab" aria-current={tab === t.id ? 'page' : undefined} onClick={() => setTab(t.id)}>
@@ -158,6 +160,7 @@ export function GameScreen({
       {overlay?.kind === 'calamity' && (
         <CalamitySheet name={overlay.name} onClose={close} onOpenAdvance={(name) => setOverlay({ kind: 'advance', name })} />
       )}
+      {overlay?.kind === 'resolve' && <ResolveSheet onClose={close} />}
       {overlay?.kind === 'nation' && <NationSheet onClose={close} />}
       {overlay?.kind === 'era' && <EraSheet onClose={close} />}
       {overlay?.kind === 'menu' && <MenuSheet onClose={close} onAbout={() => setOverlay({ kind: 'about' })} />}

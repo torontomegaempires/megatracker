@@ -98,6 +98,8 @@ export interface GameState {
    */
   board: { cities: number; tokens: number; tokensAsReserve: boolean; astPosition: number };
   buildings: BuildingsState;
+  /** Calamities drawn this turn, waiting to be resolved (by name). */
+  calamities: string[];
 }
 
 /** Population tokens each player has in all. */
@@ -189,6 +191,13 @@ export function loadView(saved: unknown, fresh: ViewSettings): ViewSettings {
   return { ...fresh, ...v };
 }
 
+/** Calamities drawn in a saved game, keeping only this block's. */
+export function loadCalamities(saved: unknown, block: BlockId): string[] {
+  if (!Array.isArray(saved)) return [];
+  const names = new Set(rulesFor(block).calamities.map((c) => c.name));
+  return [...new Set(saved.filter((n): n is string => typeof n === 'string' && names.has(n)))];
+}
+
 /** The goal list from a saved game, keeping only Advances in this block. */
 export function loadGoal(saved: unknown, block: BlockId): string[] {
   if (!Array.isArray(saved)) return [];
@@ -230,6 +239,7 @@ export function newGame(block: BlockId, playerCount: number, buildings = false, 
     queue: [],
     board: { cities: 0, tokens: 1, tokensAsReserve: false, astPosition: 1 },
     buildings: newBuildings(buildings),
+    calamities: [],
   };
 }
 
@@ -258,7 +268,9 @@ export type Action =
   | { type: 'setOwnedBuilding'; id: string }
   | { type: 'toggleControl'; id: string }
   | { type: 'toggleSacrifice'; id: string }
-  | { type: 'sacrificeBuilding'; id: string };
+  | { type: 'sacrificeBuilding'; id: string }
+  | { type: 'toggleCalamity'; name: string }
+  | { type: 'clearCalamities' };
 
 function addCredits(a: Credits, b: Partial<Credits>): Credits {
   const out = { ...a };
@@ -352,6 +364,14 @@ export function reducer(state: GameState, action: Action): GameState {
     }
     case 'clearConsider':
       return { ...state, considering: [] };
+    case 'toggleCalamity': {
+      const { name } = action;
+      if (state.calamities.includes(name)) return { ...state, calamities: state.calamities.filter((n) => n !== name) };
+      if (!rulesFor(state.block).calamities.some((c) => c.name === name)) return state;
+      return { ...state, calamities: [...state.calamities, name] };
+    }
+    case 'clearCalamities':
+      return { ...state, calamities: [] };
     case 'buy':
       return buy(state);
     case 'toggleGoal': {

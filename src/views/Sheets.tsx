@@ -4,6 +4,7 @@ import { buildingById, buildingCost, buildingsIn, COLOR_NAMES, COLORS, ERAS, nat
 import { choiceCanTap, choicePrompt, choiceReady, choiceTap } from '../engine/credits';
 import { isBarred, zeroCredits } from '../engine/game';
 import { calamityDescription, chainDiscount, cost, creditFor } from '../engine/selectors';
+import { calamityEffect, resolveOrder } from '../engine/calamities';
 import { Icon } from '../components/Icon';
 import { Sheet } from '../components/Sheet';
 import { buildingPoints } from '../engine/selectors';
@@ -165,22 +166,29 @@ export function AdvanceSheet({ name, onClose, onNavigate }: { name: string; onCl
 const CATEGORY = { minor: 'Minor', tradeable: 'Major · tradeable', nontradeable: 'Major · non-tradeable' };
 
 export function CalamitySheet({ name, onClose, onOpenAdvance }: { name: string; onClose: () => void; onOpenAdvance: (n: string) => void }) {
-  const { game } = useGame();
+  const { game, dispatch } = useGame();
   const c: Calamity = rulesFor(game.block).calamities.find((x) => x.name === name)!;
+  const picked = game.calamities.includes(c.name);
   return (
-    <Sheet title={c.name} subtitle={`Stack ${c.stack} · ${CATEGORY[c.category]}`} onClose={onClose}>
-      <div className="section prose">
-        <RulesText html={calamityDescription(game, c)} />
-      </div>
-      {(c.secondaryVictims || c.beneficiary) && (
-        <div className="section">
-          <div className="row-meta">
-            {c.secondaryVictims && <span className="badge">Secondary victims</span>}
-            {c.beneficiary === 'trader' && <span className="badge">Beneficiary: the player who traded it</span>}
-            {c.beneficiary === 'mostCitiesInStock' && <span className="badge">Beneficiary: most cities in stock</span>}
-          </div>
-        </div>
-      )}
+    <Sheet
+      title={c.name}
+      subtitle={`Stack ${c.stack} · ${CATEGORY[c.category]}`}
+      onClose={onClose}
+      footer={
+        <button
+          type="button"
+          className={`btn ${picked ? '' : 'btn-primary'}`}
+          style={{ marginLeft: 'auto' }}
+          onClick={() => {
+            dispatch({ type: 'toggleCalamity', name: c.name });
+            onClose();
+          }}
+        >
+          {picked ? 'Remove from calamities to resolve' : 'Add to calamities to resolve'}
+        </button>
+      }
+    >
+      <CalamityDetails c={c} />
       {c.advances.length > 0 && (
         <div className="section">
           <h3>Advances that change it</h3>
@@ -205,6 +213,127 @@ export function CalamitySheet({ name, onClose, onOpenAdvance }: { name: string; 
           </ul>
         </div>
       )}
+    </Sheet>
+  );
+}
+
+/** The calamity's text, what it does to you with your Advances, and who else it involves. */
+function CalamityDetails({ c }: { c: Calamity }) {
+  const { game } = useGame();
+  return (
+    <>
+      <div className="section prose">
+        <RulesText html={calamityDescription(game, c)} />
+      </div>
+      <YourEffect c={c} />
+      {(c.secondaryVictims || c.beneficiary) && (
+        <div className="section">
+          <div className="row-meta">
+            {c.secondaryVictims && <span className="badge">Secondary victims</span>}
+            {c.beneficiary === 'trader' && <span className="badge">Beneficiary: the player who traded it</span>}
+            {c.beneficiary === 'mostCitiesInStock' && <span className="badge">Beneficiary: most cities in stock</span>}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+const TONE_CLASS = { better: 'good', worse: 'bad', normal: '' };
+const TONE_WORD = { better: 'better than normal', worse: 'worse than normal', normal: '' };
+
+/** The calamity's numbers with the Advances you own: green where they help, red where they hurt. */
+function YourEffect({ c }: { c: Calamity }) {
+  const { game } = useGame();
+  const { values, notes } = calamityEffect(game, c);
+  if (values.length === 0 && notes.length === 0) return null;
+  return (
+    <div className="section">
+      <h3>For you</h3>
+      <ul className="effect-values">
+        {values.map((v) => (
+          <li key={v.label}>
+            <span className="ev-label">
+              {v.label}
+              {v.changes.length > 0 && (
+                <span className="ev-why">
+                  {v.changes.map((x) => `${x.advance} ${x.delta > 0 ? '+' : '−'}${Math.abs(x.delta)}`).join(', ')}
+                </span>
+              )}
+            </span>
+            <span className={`ev-value num ${TONE_CLASS[v.tone]}`}>
+              {v.text}
+              {v.tone !== 'normal' && <span className="visually-hidden"> ({TONE_WORD[v.tone]})</span>}
+              {v.tone !== 'normal' && <span className="ev-base">normally {v.baseText}</span>}
+            </span>
+          </li>
+        ))}
+        {notes.map((n) => (
+          <li key={n.advance} className="ev-note">
+            <span className="ev-label">
+              <span className={TONE_CLASS[n.tone]}>{n.text}.</span>
+              <span className="ev-why">{n.advance}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+// ------------------------------------------------------ resolve calamities
+
+/** Steps through the drawn calamities in the order they are resolved. */
+export function ResolveSheet({ onClose }: { onClose: () => void }) {
+  const { game, dispatch } = useGame();
+  const [order] = useState(() => resolveOrder(game, game.calamities));
+  const [step, setStep] = useState(0);
+  const c = order[step];
+  if (!c) return null;
+  const last = step === order.length - 1;
+  return (
+    <Sheet
+      title={c.name}
+      subtitle={`${step + 1} of ${order.length} · Stack ${c.stack} · ${CATEGORY[c.category]}`}
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="btn" disabled={step === 0} onClick={() => setStep(step - 1)}>
+            <Icon name="chevronLeft" />
+            Back
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            style={{ marginLeft: 'auto' }}
+            onClick={() => {
+              if (!last) return setStep(step + 1);
+              dispatch({ type: 'clearCalamities' });
+              onClose();
+            }}
+          >
+            {last ? 'Done' : `Next: ${order[step + 1].name}`}
+            {!last && <Icon name="chevronRight" />}
+          </button>
+        </>
+      }
+    >
+      <ol className="resolve-steps" aria-label="Order to resolve">
+        {order.map((x, i) => (
+          <li
+            key={x.name}
+            className={`cat-${x.category}`}
+            aria-current={i === step ? 'step' : undefined}
+            ref={i === step ? (el) => el?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) : undefined}
+          >
+            <button type="button" onClick={() => setStep(i)} className={i < step ? 'done' : undefined}>
+              <span className="stack-num">{i < step ? <Icon name="check" /> : x.stack}</span>
+              <span className="resolve-name">{x.name}</span>
+            </button>
+          </li>
+        ))}
+      </ol>
+      <CalamityDetails c={c} />
     </Sheet>
   );
 }
