@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { BlockId } from '../data';
-import { BLOCKS } from '../data';
+import { BLOCKS, blockParts, TOP_BLOCKS } from '../data';
 import { heritageOffer, startingCredits } from '../engine/game';
 import { Segmented } from '../components/ui';
 import { useStore } from '../state/store';
@@ -32,6 +32,9 @@ export function SetupScreen({
   const offerHeritage = block && players !== null && heritageOffer(block, players) === 'optional';
   const credits = players === null ? 0 : startingCredits(players);
   const counts = block ? BLOCKS[block].playerCounts : [];
+  // The game picked from the list, and its boxes (The Far East's North and South) if it has any.
+  const top = block ? (BLOCKS[block].partOf ?? block) : null;
+  const parts = top ? blockParts(top) : [];
 
   // Each game has its own player counts, so a count from another game is cleared.
   const pickGame = (id: BlockId) => {
@@ -48,8 +51,8 @@ export function SetupScreen({
 
       <h2 id="block-heading">Which game are you playing?</h2>
       <div className="block-options" role="group" aria-labelledby="block-heading">
-        {(Object.keys(BLOCKS) as BlockId[]).map((id) => (
-          <button key={id} type="button" className={`block-option block-${id}`} aria-pressed={block === id} onClick={() => pickGame(id)}>
+        {TOP_BLOCKS.map((id) => (
+          <button key={id} type="button" className={`block-option block-${id}`} aria-pressed={top === id} onClick={() => top !== id && pickGame(id)}>
             <span className="mark" aria-hidden>
               {BLOCKS[id].mark}
             </span>
@@ -57,6 +60,18 @@ export function SetupScreen({
           </button>
         ))}
       </div>
+
+      {parts.length > 1 && (
+        <>
+          <h2>Which game?</h2>
+          <Segmented<BlockId>
+            label={`Which ${BLOCKS[top!].name} game`}
+            value={block!}
+            onChange={pickGame}
+            options={parts.map((id) => ({ value: id, label: BLOCKS[id].part ?? BLOCKS[id].name }))}
+          />
+        </>
+      )}
 
       <h2>How many players?</h2>
       {block ? (
@@ -73,7 +88,7 @@ export function SetupScreen({
       {players !== null && (
         <p className="setup-note">
           {credits > 0 ? `Everyone starts with ${credits} credits in each color.` : 'No starting credits.'}
-          {block === 'fareast' && (players === 3 || players === 4) && ' Remember to take Cultural Heritage.'}
+          {block && BLOCKS[block].rules === 'fe' && (players === 3 || players === 4) && ' Remember to take Cultural Heritage.'}
         </p>
       )}
 
