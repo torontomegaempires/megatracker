@@ -10,6 +10,8 @@ The live version shows in the app (Menu, and About) and at `/version.json` on th
 
 ## [Unreleased]
 
+## [0.14.1] - 2026-12-04
+
 ### Changed
 
 - Buying now spends only what the cost needs, treasury first, and turns in extra commodity cards only to get you down to your hand limit. A new confirmation shows what you spend and keep, and lets you change it. You can't buy without enough funds.
