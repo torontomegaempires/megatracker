@@ -1,5 +1,5 @@
-// Paying for a purchase: only what the cost needs, treasury before cards, and no more commodity
-// cards left in hand than the hand limit allows.
+// Paying for a purchase: what gives up the least value, and no more commodity cards left in hand
+// than the hand limit allows.
 import { commoditiesFor, commodityById, rulesFor, setValue } from '../data';
 import type { GameState } from './game';
 import { buildingsOn, costSummary, fundsBreakdown, type FundsBreakdown } from './selectors';
@@ -55,9 +55,12 @@ function countCards(state: GameState, cards: Record<string, number>, count: numb
 
 /**
  * The suggested payment. Kept sets are left alone. In order: as few wildcards as will do, then
- * the most value left in your hand (so treasury goes first), then the least treasury. Cards are
- * turned in beyond the cost only when needed to get down to the hand limit. When the cost can't
- * be covered, everything not kept is returned.
+ * the least value given up, counting the value the hand loses and the treasury spent, both in
+ * payment points. Turning in a whole set gives up exactly what it pays, so it beats treasury when
+ * it covers more of the cost than part of a set would; part of a set loses more than it pays, so
+ * treasury covers what a partial set would. A tie goes to the least treasury, then the fewest
+ * cards. Cards are turned in beyond the cost when that gives up less, or to get down to the hand
+ * limit. When the cost can't be covered, everything not kept is returned.
  */
 export function suggestSpend(state: GameState): Spend {
   const { hand, held, treasury } = state.funding;
@@ -77,10 +80,11 @@ export function suggestSpend(state: GameState): Spend {
   const substitutes = state.owned.includes(rulesFor(state.block).setSubstitute.advance);
 
   for (let wild = 0; wild <= maxWild; wild++) {
-    let best: { spend: Spend; loss: number; count: number } | null = null;
+    let best: { spend: Spend; given: number; count: number } | null = null;
     const take = piles.map(() => 0);
     const visit = (i: number, loss: number, count: number, plain: number) => {
-      if (best && loss > best.loss) return;
+      // Value lost from the hand is part of what is given up, so it alone can rule a branch out.
+      if (best && loss > best.given) return;
       if (count + after[i] < mustSpend) return;
       if (i < piles.length) {
         const { n, value } = piles[i];
@@ -95,8 +99,13 @@ export function suggestSpend(state: GameState): Spend {
       const worth = wild > 0 || substitutes ? countCards(state, cards, wild).breakdown.cards : plain;
       const tokens = Math.ceil(Math.max(0, due - worth) / multiplier);
       if (tokens > treasury) return;
-      if (!best || loss < best.loss || tokens < best.spend.treasury || (tokens === best.spend.treasury && count < best.count))
-        best = { spend: { cards, treasury: tokens }, loss, count };
+      const given = loss + tokens * multiplier;
+      if (
+        !best ||
+        given < best.given ||
+        (given === best.given && (tokens < best.spend.treasury || (tokens === best.spend.treasury && count < best.count)))
+      )
+        best = { spend: { cards, treasury: tokens }, given, count };
     };
     visit(0, 0, 0, 0);
     // `best` is only assigned inside `visit`, which TypeScript doesn't follow.

@@ -352,29 +352,40 @@ describe('trade hand', () => {
     expect(bestSubstitution(hand({ ...newGame('fareast', 5), owned: ['Trade Empire'] }, { 'fe-bamboo': 3, 'fe-terracotta': 1 }))).toBeNull();
   });
 
-  it('spends treasury first and leaves the cards, kept or not, in hand', () => {
+  it('spends treasury for what only part of a set would cover, and leaves the cards, kept or not, in hand', () => {
     let g = hand(newGame('west', 0), { fish: 2, gold: 2 }); // 12 + 36 kept
     g = reducer(g, { type: 'toggleHeld', id: 'gold' });
     g = reducer(g, { type: 'setTreasury', treasury: 100 });
     const price = costSummary(consider(g, 'Pottery')).total;
     g = buy(g, 'Pottery');
-    expect(g.funding).toEqual({ hand: { fish: 2, gold: 2 }, held: [], treasury: 100 - price });
+    // Fish pay 12, so with 100 treasury it is cheaper to keep them than to turn in a whole set.
+    expect(g.funding.treasury).toBeGreaterThan(100 - price);
+    expect(g.funding.hand.gold).toBe(2);
+    expect(g.funding.held).toEqual([]);
   });
 
-  it('turns in only the cards the treasury cannot cover', () => {
+  it('prefers turning in a whole set over part of one and treasury', () => {
     let g = hand(newGame('west', 0), { fish: 2, gold: 3 }); // 12 + 81
     g = reducer(g, { type: 'setTreasury', treasury: 40 });
     g = consider(g, 'Pottery'); // 60
-    expect(suggestSpend(g)).toEqual({ cards: { fish: 2, gold: 1 }, treasury: 40 - 1 });
+    // The 3 Gold pay 81 for the 81 they cost the hand; part of a set would lose more than it pays.
+    expect(suggestSpend(g)).toEqual({ cards: { gold: 3 }, treasury: 0 });
+  });
+
+  it('keeps treasury and the set when treasury covers the cost for less than a set would give up', () => {
+    let g = hand(newGame('west', 0), { gold: 3 }); // 81
+    g = reducer(g, { type: 'setTreasury', treasury: 100 });
+    g = consider(g, 'Pottery'); // 60
+    expect(suggestSpend(g)).toEqual({ cards: {}, treasury: 60 });
   });
 
   it('turns in enough cards to get down to the hand limit', () => {
     let g = hand(newGame('west', 0), { ochre: 6, fish: 4 });
     g = consider(reducer(g, { type: 'setTreasury', treasury: 60 }), 'Pottery'); // 60
     const spend = suggestSpend(g);
-    // Two Ochre (the cheapest to lose) bring 10 cards down to 8; they count 36 - 16 = 4.
-    expect(spend).toEqual({ cards: { ochre: 2 }, treasury: 56 });
-    expect(reviewSpend(g, spend)).toMatchObject({ left: 8, limit: 8, ok: true });
+    // The 4 Fish bring 10 cards down to 6 and pay 48, giving up no more than treasury would.
+    expect(spend).toEqual({ cards: { fish: 4 }, treasury: 12 });
+    expect(reviewSpend(g, spend)).toMatchObject({ left: 6, limit: 8, ok: true });
   });
 
   it('raises the hand limit with Roadbuilding, including one being bought', () => {

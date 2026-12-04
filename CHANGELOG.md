@@ -10,6 +10,10 @@ The live version shows in the app (Menu, and About) and at `/version.json` on th
 
 ## [Unreleased]
 
+### Changed
+
+- The suggested payment when buying now turns in whole sets of cards when that gives up less than paying with treasury, instead of always spending treasury first.
+
 ## [0.14.1] - 2026-12-04
 
 ### Changed
