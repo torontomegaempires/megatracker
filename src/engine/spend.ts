@@ -1,5 +1,5 @@
-// Paying for a purchase: only what the cost needs, treasury before cards, and no more commodity
-// cards left in hand than the hand limit allows.
+// Paying for a purchase: only what the cost needs, complete sets and then treasury before the rest
+// of the cards, and no more commodity cards left in hand than the hand limit allows.
 import { commoditiesFor, commodityById, rulesFor, setValue } from '../data';
 import type { GameState } from './game';
 import { buildingsOn, costSummary, fundsBreakdown, type FundsBreakdown } from './selectors';
@@ -55,9 +55,11 @@ function countCards(state: GameState, cards: Record<string, number>, count: numb
 
 /**
  * The suggested payment. Kept sets are left alone. In order: as few wildcards as will do, then
- * the most value left in your hand (so treasury goes first), then the least treasury. Cards are
- * turned in beyond the cost only when needed to get down to the hand limit. When the cost can't
- * be covered, everything not kept is returned.
+ * the most value left in your hand, then the least treasury, then the fewest cards. A complete
+ * set (every card of that commodity in your deck) can't grow any more, so turning it in whole
+ * loses nothing; it goes before treasury, while partial sets stay in hand to keep growing and
+ * treasury covers the rest. Cards are turned in beyond the cost only when needed to get down to
+ * the hand limit. When the cost can't be covered, everything not kept is returned.
  */
 export function suggestSpend(state: GameState): Spend {
   const { hand, held, treasury } = state.funding;
@@ -66,7 +68,10 @@ export function suggestSpend(state: GameState): Spend {
   const deck = new Map(commoditiesFor(state.block, state.playerCount).map((c) => [c.id, c]));
   const piles = Object.entries(hand)
     .filter(([id, n]) => n > 0 && !held.includes(id))
-    .map(([id, n]) => ({ id, n, value: (deck.get(id) ?? commodityById(id))?.value ?? 0 }))
+    .map(([id, n]) => {
+      const commodity = deck.get(id) ?? commodityById(id);
+      return { id, n, value: commodity?.value ?? 0, complete: !!commodity && commodity.max > 0 && n >= commodity.max };
+    })
     .sort((a, b) => b.value - a.value);
   const inHand = Object.values(hand).reduce((t, n) => t + n, 0);
   // after[i]: cards in piles i and later.
@@ -83,10 +88,12 @@ export function suggestSpend(state: GameState): Spend {
       if (best && loss > best.loss) return;
       if (count + after[i] < mustSpend) return;
       if (i < piles.length) {
-        const { n, value } = piles[i];
+        const { n, value, complete } = piles[i];
         for (let k = 0; k <= n; k++) {
           take[i] = k;
-          visit(i + 1, loss + setValue(value, n) - setValue(value, n - k), count + k, plain + setValue(value, k));
+          // A complete set turned in whole has nothing left to grow into.
+          const lost = complete && k === n ? 0 : setValue(value, n) - setValue(value, n - k);
+          visit(i + 1, loss + lost, count + k, plain + setValue(value, k));
         }
         take[i] = 0;
         return;
@@ -95,7 +102,7 @@ export function suggestSpend(state: GameState): Spend {
       const worth = wild > 0 || substitutes ? countCards(state, cards, wild).breakdown.cards : plain;
       const tokens = Math.ceil(Math.max(0, due - worth) / multiplier);
       if (tokens > treasury) return;
-      if (!best || loss < best.loss || tokens < best.spend.treasury || (tokens === best.spend.treasury && count < best.count))
+      if (!best || loss < best.loss || (loss === best.loss && (tokens < best.spend.treasury || (tokens === best.spend.treasury && count < best.count))))
         best = { spend: { cards, treasury: tokens }, loss, count };
     };
     visit(0, 0, 0, 0);

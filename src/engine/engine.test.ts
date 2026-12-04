@@ -368,6 +368,14 @@ describe('trade hand', () => {
     expect(suggestSpend(g)).toEqual({ cards: { fish: 2, gold: 1 }, treasury: 40 - 1 });
   });
 
+  it('turns in a complete set before treasury, but keeps a set that is one card short', () => {
+    const max = commoditiesFor('west', 0).find((c) => c.id === 'gold')!.max;
+    const setup = (count: number) =>
+      consider(reducer(hand(newGame('west', 0), { gold: count, fish: 1 }), { type: 'setTreasury', treasury: 100 }), 'Pottery'); // 60
+    expect(suggestSpend(setup(max))).toEqual({ cards: { gold: max }, treasury: 0 });
+    expect(suggestSpend(setup(max - 1))).toEqual({ cards: {}, treasury: 60 });
+  });
+
   it('turns in enough cards to get down to the hand limit', () => {
     let g = hand(newGame('west', 0), { ochre: 6, fish: 4 });
     g = consider(reducer(g, { type: 'setTreasury', treasury: 60 }), 'Pottery'); // 60

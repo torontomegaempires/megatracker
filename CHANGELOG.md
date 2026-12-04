@@ -10,6 +10,10 @@ The live version shows in the app (Menu, and About) and at `/version.json` on th
 
 ## [Unreleased]
 
+### Changed
+
+- The suggested payment when buying now turns in a complete set of cards before spending treasury, and keeps partial sets in your hand to keep growing.
+
 ## [0.14.1] - 2026-12-04
 
 ### Changed
