@@ -10,6 +10,10 @@ The live version shows in the app (Menu, and About) and at `/version.json` on th
 
 ## [Unreleased]
 
+### Added
+
+- Report a problem, wrong rules data or an idea from the Menu (Report a problem or send an idea), with no GitHub account. Leave your email if you'd like a reply, and turn on Include my game to show us what you see. Without a signal it's kept on your phone and sent when you're back online.
+
 ## [0.14.2] - 2026-12-04
 
 ### Changed
