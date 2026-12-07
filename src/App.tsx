@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { feedbackQueue } from './shared/megagames';
 import { takeJoinCode, takeSignInReturn } from './state/shared';
 import { useStore } from './state/store';
 import { GameScreen } from './views/GameScreen';
@@ -12,6 +13,13 @@ export function App() {
   const [signIn, setSignIn] = useState(takeSignInReturn);
   // A game created or joined from the setup screen opens on the Game tab, to show its code.
   const [openGame, setOpenGame] = useState(false);
+  // Feedback written without a signal goes out at the next start, or when the phone is back online.
+  useEffect(() => {
+    const flush = () => void feedbackQueue.flush();
+    flush();
+    window.addEventListener('online', flush);
+    return () => window.removeEventListener('online', flush);
+  }, []);
   const entry = {
     joinCode,
     onJoinHandled: () => setJoinCode(null),

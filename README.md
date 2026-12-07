@@ -154,9 +154,17 @@ missing and moves `production` to it.
 
 ## Reporting problems
 
-Found a bug, a wrong Advance or calamity value, or have an idea? Open an issue with one of
-the [issue forms](https://github.com/torontomegaempires/megatracker/issues/new/choose); the
-About sheet in the app links there too. Include the app version from the Menu or About.
+Found a bug, a wrong Advance or calamity value, or have an idea? In the app, open the Menu and
+choose **Report a problem or send an idea**: no account needed. It goes to Mega Games' feedback
+inbox (`POST /api/v1/feedback`, through the client package's `sendFeedback`) with the version,
+build, tab, game, player count and browser, an optional reply email and, if the player turns on
+"Include my game", the saved game. Without a signal it waits in localStorage
+(`src/shared/feedback.ts`) and is sent at the next start or when the phone is back online. In
+development it goes to the in-memory mock.
+
+You can also open an issue with one of the
+[issue forms](https://github.com/torontomegaempires/megatracker/issues/new/choose); include the
+app version from the Menu or About.
 Contributions are shared under the same [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)
 licence as the rest of Megatracker (see [CONTRIBUTING.md](CONTRIBUTING.md) for pull requests).
 

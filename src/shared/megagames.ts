@@ -7,6 +7,7 @@ import type { BlockId } from '../data';
 import { BLOCKS, rulesFor } from '../data';
 import type { SeatScore, SeatSnapshot, SharedAstMode } from '../engine/standings';
 import { cleanSnapshot, standings } from '../engine/standings';
+import { FeedbackQueue } from './feedback';
 
 export const PRODUCTION_URL = 'https://megagames.torontomegaempires.com';
 
@@ -238,3 +239,8 @@ export function totalWith(game: LiveGame | null, seat: number, setup: SeatSetup,
   }
   return standings(setup.block, setup.astMode, [{ id: 'me', name: '', nation: '', snapshot }])[0].score.total;
 }
+
+/** Feedback for Mega Games' inbox, waiting in localStorage when it can't be sent at once. */
+export const feedbackQueue = new FeedbackQueue(typeof localStorage === 'undefined' ? null : localStorage, (request) =>
+  client.sendFeedback(request),
+);

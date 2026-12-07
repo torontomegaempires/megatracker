@@ -14,6 +14,7 @@ import { AdvancesView, Cart } from './AdvancesView';
 import { SharedGameView } from './SharedGameView';
 import type { SignInReturn } from '../shared/connect';
 import { CalamitiesView, CalamityTray, CitiesView, SpecialsView, TradeView } from './OtherViews';
+import { FeedbackSheet } from './FeedbackSheet';
 import { AdvanceSheet, CalamitySheet, CreditChoiceSheet, EraSheet, NationSheet, ResolveSheet } from './Sheets';
 
 type Tab = 'advances' | 'cities' | 'trade' | 'calamities' | 'specials' | 'game';
@@ -65,7 +66,7 @@ function EraButton({ onClick }: { onClick: () => void }) {
   );
 }
 
-type Overlay = null | { kind: 'nation' } | { kind: 'era' } | { kind: 'menu' } | { kind: 'about' } | { kind: 'advance'; name: string } | { kind: 'calamity'; name: string } | { kind: 'resolve' };
+type Overlay = null | { kind: 'nation' } | { kind: 'era' } | { kind: 'menu' } | { kind: 'about' } | { kind: 'feedback' } | { kind: 'advance'; name: string } | { kind: 'calamity'; name: string } | { kind: 'resolve' };
 
 export function GameScreen({
   joinCode,
@@ -163,8 +164,11 @@ export function GameScreen({
       {overlay?.kind === 'resolve' && <ResolveSheet onClose={close} />}
       {overlay?.kind === 'nation' && <NationSheet onClose={close} />}
       {overlay?.kind === 'era' && <EraSheet onClose={close} />}
-      {overlay?.kind === 'menu' && <MenuSheet onClose={close} onAbout={() => setOverlay({ kind: 'about' })} />}
-      {overlay?.kind === 'about' && <AboutSheet onClose={close} />}
+      {overlay?.kind === 'menu' && (
+        <MenuSheet onClose={close} onAbout={() => setOverlay({ kind: 'about' })} onFeedback={() => setOverlay({ kind: 'feedback' })} />
+      )}
+      {overlay?.kind === 'about' && <AboutSheet onClose={close} onFeedback={() => setOverlay({ kind: 'feedback' })} />}
+      {overlay?.kind === 'feedback' && <FeedbackSheet screen={tab} onClose={close} />}
       <CreditChoiceSheet />
     </div>
   );
@@ -207,7 +211,7 @@ function AstBar() {
   );
 }
 
-function MenuSheet({ onClose, onAbout }: { onClose: () => void; onAbout: () => void }) {
+function MenuSheet({ onClose, onAbout, onFeedback }: { onClose: () => void; onAbout: () => void; onFeedback: () => void }) {
   const { game, dispatch } = useGame();
   const [theme, setTheme] = useTheme();
   return (
@@ -284,6 +288,9 @@ function MenuSheet({ onClose, onAbout }: { onClose: () => void; onAbout: () => v
       </div>
       <div className="section menu-list">
         <h3>Game</h3>
+        <button type="button" className="btn btn-block" onClick={onFeedback}>
+          <Icon name="flag" /> Report a problem or send an idea
+        </button>
         <button type="button" className="btn btn-block" onClick={onAbout}>
           <Icon name="info" /> About and credits
         </button>
@@ -306,12 +313,8 @@ function MenuSheet({ onClose, onAbout }: { onClose: () => void; onAbout: () => v
 
 const REPO_URL = 'https://github.com/torontomegaempires/megatracker';
 const ISSUES_URL = `${REPO_URL}/issues`;
-/** The bug report form, with the version field filled in (issue forms accept field ids as query parameters). */
-const BUG_REPORT_URL = `${ISSUES_URL}/new?template=bug_report.yml&version=${encodeURIComponent(
-  `${APP_VERSION} · build ${APP_COMMIT}`,
-)}`;
 
-function AboutSheet({ onClose }: { onClose: () => void }) {
+function AboutSheet({ onClose, onFeedback }: { onClose: () => void; onFeedback: () => void }) {
   return (
     <Sheet title="About Megatracker" onClose={onClose}>
       <div className="prose">
@@ -334,20 +337,19 @@ function AboutSheet({ onClose }: { onClose: () => void }) {
           license. Megatracker is © 2026 Rob McArthur and is shared under the same license.
         </p>
         <p>
-          The full source code is available on GitHub. Something wrong? Report a problem there, or{' '}
+          Something wrong, or an idea?{' '}
+          <button type="button" className="link-btn" onClick={onFeedback}>
+            Send feedback
+          </button>{' '}
+          from here, no account needed. The full source code is on GitHub, where you can also{' '}
           <a href={`${ISSUES_URL}/new/choose`} target="_blank" rel="noreferrer">
-            pick another form
-          </a>{' '}
-          for wrong rules data or ideas.
+            open an issue
+          </a>
+          .
         </p>
         <p>
           <a className="github-link" href={REPO_URL} target="_blank" rel="noreferrer">
             <GitHubIcon /> torontomegaempires/megatracker
-          </a>
-        </p>
-        <p>
-          <a className="github-link" href={BUG_REPORT_URL} target="_blank" rel="noreferrer">
-            <GitHubIcon /> Report a problem
           </a>
         </p>
         <p className="muted">Your game is saved on this device only.</p>
