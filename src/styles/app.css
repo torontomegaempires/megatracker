@@ -572,6 +572,23 @@ p {
   margin-left: 3px;
 }
 
+/* A "This turn" action: the label and its button share a row; extras (rate, shortfall) go below. */
+.turn-row-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+}
+
+.turn-row .segmented {
+  width: 100%;
+}
+
+.turn-row.is-done label {
+  color: var(--ink-2);
+}
+
 .field-problem {
   margin: 4px 0 0;
   font-size: 13px;
@@ -2536,6 +2553,53 @@ a.btn {
 .standing-meta {
   font-size: 13px;
   color: var(--ink-2);
+}
+
+/* The order of movement from the census: nations in a wrapping row, smallest census first. */
+.movement h3 {
+  margin: 0 0 6px;
+  font-family: var(--font-card);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+
+.movement-order {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: move;
+}
+
+.movement-order li {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-card);
+  font-size: 17px;
+  font-weight: 600;
+  counter-increment: move;
+}
+
+.movement-order li::before {
+  content: counter(move) ".";
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.movement-census {
+  color: var(--ink-2);
+  font-weight: 700;
+}
+
+.movement-waiting {
+  margin: 6px 0 0;
+  font-size: 13px;
 }
 
 .standing-turn.is-behind {

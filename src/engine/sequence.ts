@@ -1,0 +1,79 @@
+// Rules for the start of the sequence of play: Tax Collection and the census taken in Population
+// Expansion, which sets the order of movement.
+import { nationByName, rulesFor } from '../data';
+import type { GameState } from './game';
+import { owns, tokenCount } from './selectors';
+
+/** The tax rate everyone starts with: tokens from stock to treasury for each city. */
+export const BASE_TAX_RATE = 2;
+
+/** Advances that change tax collection, by the rules a game is played under. */
+const TAX_ADVANCES = {
+  we: { lower: ['Coinage'], raise: ['Coinage', 'Monarchy'], noRevolt: 'Democracy', exempt: null },
+  fe: { lower: [], raise: [], noRevolt: 'Advanced Tax System', exempt: 'School of Principle' },
+} as const;
+
+const taxAdvances = (state: GameState) => TAX_ADVANCES[rulesFor(state.block).rules];
+
+/** Tax rates you may choose this turn: 2, plus 1 with Coinage and 3 with Coinage or Monarchy. */
+export function taxRates(state: GameState): number[] {
+  const t = taxAdvances(state);
+  const rates = [BASE_TAX_RATE];
+  if (t.lower.some((n) => owns(state, n))) rates.unshift(BASE_TAX_RATE - 1);
+  if (t.raise.some((n) => owns(state, n))) rates.push(BASE_TAX_RATE + 1);
+  return rates;
+}
+
+export interface TaxDue {
+  rate: number;
+  /** Cities that pay: School of Principle exempts 2. */
+  taxedCities: number;
+  /** The Advance that exempts cities from tax, when you own it. */
+  exemptBy: string | null;
+  due: number;
+  /** What stock can pay: tax goes from stock to treasury. */
+  collected: number;
+  /** Tokens due that stock can't pay: a tax revolt, unless `protectedBy`. */
+  short: number;
+  /** The Advance that stops your cities revolting over a shortage, when you own it. */
+  protectedBy: string | null;
+}
+
+export function taxDue(state: GameState, rate: number): TaxDue {
+  const t = taxAdvances(state);
+  const exemptBy = t.exempt && owns(state, t.exempt) ? t.exempt : null;
+  const taxedCities = Math.max(0, state.board.cities - (exemptBy ? 2 : 0));
+  const due = Math.max(0, Math.round(rate)) * taxedCities;
+  const collected = Math.min(due, tokenCount(state).stock);
+  return {
+    rate,
+    taxedCities,
+    exemptBy,
+    due,
+    collected,
+    short: due - collected,
+    protectedBy: owns(state, t.noRevolt) ? t.noRevolt : null,
+  };
+}
+
+/** A seat in the order of movement. */
+export interface CensusEntry {
+  id: string;
+  nation: string;
+  /** Tokens on the map at this turn's census, or null when the seat hasn't counted yet. */
+  census: number | null;
+}
+
+/** A nation's place on the A.S.T., for settling ties; unknown nations go last. */
+const astRank = (nation: string) => nationByName(nation)?.ast ?? Number.MAX_SAFE_INTEGER;
+
+/**
+ * The order of movement: the smallest census moves first. Ties go to the nation earlier on the
+ * A.S.T. Seats that haven't counted this turn are kept apart, in A.S.T. order.
+ */
+export function movementOrder<T extends CensusEntry>(entries: T[]): { order: T[]; uncounted: T[] } {
+  const byAst = (a: T, b: T) => astRank(a.nation) - astRank(b.nation) || a.nation.localeCompare(b.nation);
+  const order = entries.filter((e) => e.census !== null).sort((a, b) => a.census! - b.census! || byAst(a, b));
+  const uncounted = entries.filter((e) => e.census === null).sort(byAst);
+  return { order, uncounted };
+}

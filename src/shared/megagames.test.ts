@@ -170,4 +170,15 @@ describe('turns sent to Mega Games', () => {
     // This phone's own row shows its turn before the server has it.
     expect(toTableView(saved, { seat: made.seat!, snapshot: snap(), turn: 3 })!.standings[0].turn).toBe(3);
   });
+
+  it('shares each seat’s census with the table, through the seat’s saved state', async () => {
+    const mock = createMockLiveApi();
+    const api = createLiveClient({ baseUrl: 'http://mock.test', fetch: mock.fetch });
+    const made = await api.createGame({ edition: EDITION.west, seat: { name: 'Ann', nation: 'Rome', ...seatUpdate(west, snap({ census: { turn: 2, count: 31 } }), 0) } });
+    const joined = await api.joinGame(made.game.code, { name: 'Bo', nation: 'Egypt', ...seatUpdate(west, snap({ census: { turn: 2, count: 400 } }), 0) });
+    const v = toTableView(joined.game)!;
+    expect(v.standings.find((r) => r.nation === 'Rome')!.census).toEqual({ turn: 2, count: 31 });
+    // Kept within the 55 tokens a player has.
+    expect(v.standings.find((r) => r.nation === 'Egypt')!.census).toEqual({ turn: 2, count: 55 });
+  });
 });

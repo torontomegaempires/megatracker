@@ -97,15 +97,15 @@ describe('snapshots', () => {
     let g = newGame('west', 9);
     g = reducer(g, { type: 'setBoard', board: { cities: 4, astPosition: 7 } });
     g = reducer(g, { type: 'setBuildings', buildings: { enabled: true, civ: 'rome' } });
-    expect(snapshotOf(g)).toEqual({ owned: [], cities: 4, astPosition: 7, buildings: { civ: 'rome', owned: null, controlled: [] } });
+    expect(snapshotOf(g)).toEqual({ owned: [], cities: 4, astPosition: 7, buildings: { civ: 'rome', owned: null, controlled: [] }, census: null });
     expect(snapshotOf(newGame('fareast', 5)).buildings).toBeNull();
   });
 
   it('cleans what a phone sends', () => {
     const real = we[0].name;
     const s = cleanSnapshot('west', { owned: [real, real, 'Not an Advance', 3], cities: 99, astPosition: -4, buildings: { civ: 'atlantis', owned: 'rome', controlled: ['rome', 'nowhere'] } });
-    expect(s).toEqual({ owned: [real], cities: 9, astPosition: 1, buildings: { civ: null, owned: 'rome', controlled: ['rome'] } });
+    expect(s).toEqual({ owned: [real], cities: 9, astPosition: 1, buildings: { civ: null, owned: 'rome', controlled: ['rome'] }, census: null });
     expect(cleanSnapshot('fareast', { buildings: { owned: 'rome', controlled: ['tang'] } }).buildings).toEqual({ civ: null, owned: null, controlled: ['tang'] });
-    expect(cleanSnapshot('west', null)).toEqual(snap());
+    expect(cleanSnapshot('west', null)).toEqual({ ...snap(), census: null });
   });
 });

@@ -16,6 +16,8 @@ The live version shows in the app (Menu, and About) and at `/version.json` on th
 - A turn counter and an End turn button, in the board sheet and on the Game tab. Ending your turn shows your cities, population and treasury to check, and your A.S.T. position moved up one, beside what the next age needs (for example "Middle Bronze Age: 3 cities ✗ (you have 2), 5 VP ✓"). You choose where your marker goes; nothing is required. Change the turn in the board sheet if it slips.
 - Cities, population and treasury you haven't changed since an earlier turn fade under the credits, with the turn they were last set on (T3), as a reminder to check them.
 - In a shared game, your population, treasury and turn now go to Mega Games with your score, and each turn you end is kept there turn by turn. The Game tab shows which turn each player is on, and marks anyone behind the furthest turn at the table.
+- Collect tax and take your census from This turn, in the board sheet and on the Game tab. Tax works out cities × rate from stock into treasury, offers the rates Coinage and Monarchy allow, leaves out the cities School of Principle exempts, and warns of a tax revolt when stock runs short (or says Democracy or Advanced Tax System stops it). Undo it if you tapped by mistake.
+- Shared games show the order of movement from everyone's census: smallest population first, ties to the nation earlier on the A.S.T., with anyone who hasn't counted yet listed apart.
 
 ### Changed
 

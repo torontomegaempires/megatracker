@@ -199,6 +199,8 @@ export interface StandingView {
   updatedAt: string;
   /** The turn the seat's phone is on, or null when it hasn't said (an older phone or Mega Games). */
   turn: number | null;
+  /** The seat's latest census, or null when it hasn't taken one. */
+  census: { turn: number; count: number } | null;
 }
 
 /** A game as the Game tab shows it: Mega Games' game, scored with Megatracker's rules. */
@@ -246,15 +248,11 @@ export function toTableView(game: LiveGame, replace?: { seat: number; snapshot: 
       ? hostState.playerCount
       : playerCountOf(block, game.playerCount);
   const bySeat = new Map(game.seats.map((s) => [String(s.seat), s]));
+  const snapshots = new Map(game.seats.map((s) => [String(s.seat), replace?.seat === s.seat ? replace.snapshot : snapshotOfSeat(block, s)]));
   const rows = standings(
     block,
     astMode,
-    game.seats.map((s) => ({
-      id: String(s.seat),
-      name: s.name,
-      nation: s.nation,
-      snapshot: replace?.seat === s.seat ? replace.snapshot : snapshotOfSeat(block, s),
-    })),
+    game.seats.map((s) => ({ id: String(s.seat), name: s.name, nation: s.nation, snapshot: snapshots.get(String(s.seat))! })),
   );
   return {
     code: game.code,
@@ -271,7 +269,8 @@ export function toTableView(game: LiveGame, replace?: { seat: number; snapshot: 
     standings: rows.map((r) => {
       const s = bySeat.get(r.id)!;
       const turn = replace?.seat === s.seat && replace.turn !== undefined ? replace.turn : typeof s.turn === 'number' ? s.turn : null;
-      return { seat: s.seat, name: s.name, nation: s.nation, host: s.host, rank: r.rank, score: r.score, updatedAt: s.updatedAt, turn };
+      const census = snapshots.get(r.id)?.census ?? null;
+      return { seat: s.seat, name: s.name, nation: s.nation, host: s.host, rank: r.rank, score: r.score, updatedAt: s.updatedAt, turn, census };
     }),
   };
 }
