@@ -9,7 +9,7 @@ import { readSignInReturn } from '../shared/connect';
 import { localDate } from '../shared/gameNames';
 import { connectLive } from '../shared/live';
 import type { SeatSetup, TableView } from '../shared/megagames';
-import { client, EDITION, seatCap, seatUpdate, toTableView, totalWith } from '../shared/megagames';
+import { client, EDITION, progressOf, seatCap, seatUpdate, toTableView, totalWith, type SeatProgress } from '../shared/megagames';
 import type { FlushOutcome, OutboxSeat, StorageLike } from '../shared/outbox';
 import { Outbox } from '../shared/outbox';
 import { useStore } from './store';
@@ -54,7 +54,7 @@ interface Shared {
   create: (draft: CreateDraft, pass: GroupPass | null) => Promise<void>;
   /** Looks up a game to join by its code. */
   find: (code: string) => Promise<TableView>;
-  join: (found: TableView, name: string, nation: string, snapshot: SeatSnapshot) => Promise<TableView>;
+  join: (found: TableView, name: string, nation: string, snapshot: SeatSnapshot, progress?: SeatProgress) => Promise<TableView>;
   /** Leaves the game on the server (players) and forgets it on this phone. */
   leave: () => Promise<void>;
   /** Forgets the game on this phone only. */
@@ -256,26 +256,28 @@ export function SharedProvider({ children }: { children: ReactNode }) {
   }, [game, seat, setSeat]);
 
   const snapshot = game ? JSON.stringify(snapshotOf(game)) : null;
+  const progress = game ? JSON.stringify(progressOf(game)) : null;
+  const turn = game?.turn;
   // While the game is on, this phone's own row shows what it holds now, even before the server has it.
   const view = useMemo(() => {
     if (!shown) return null;
-    const mine = seat && snapshot && shown.status === 'live' ? { seat: seat.seat, snapshot: JSON.parse(snapshot) as SeatSnapshot } : undefined;
+    const mine = seat && snapshot && shown.status === 'live' ? { seat: seat.seat, snapshot: JSON.parse(snapshot) as SeatSnapshot, turn } : undefined;
     return toTableView(shown, mine);
-  }, [shown, seat, snapshot]);
+  }, [shown, seat, snapshot, turn]);
   const ended = view?.status === 'ended';
 
   // Queue a save of this seat whenever its score could have changed: a change on this phone, or a
   // new view (another player reaching the Late Iron Age changes the solo bonus). The save is
   // stored before it is sent, so it survives a reload; it goes out shortly after.
   useEffect(() => {
-    if (!seat || !snapshot || ended) return;
+    if (!seat || !snapshot || !progress || ended) return;
     const snap = JSON.parse(snapshot) as SeatSnapshot;
-    const body = seatUpdate(seat, snap, totalWith(latest.current, seat.seat, seat, snap));
+    const body = seatUpdate(seat, snap, totalWith(latest.current, seat.seat, seat, snap), JSON.parse(progress) as SeatProgress);
     if (!outbox.saveSeat(seat, body)) return;
     counts(seat);
     const timer = setTimeout(() => void flush(), SEND_DELAY);
     return () => clearTimeout(timer);
-  }, [seat, snapshot, ended, view, outbox, counts, flush, latest]);
+  }, [seat, snapshot, progress, ended, view, outbox, counts, flush, latest]);
 
   // Send what is waiting: on opening the app (a reload keeps the queue), after a failed try, and
   // when the phone says it is back online.
@@ -294,8 +296,9 @@ export function SharedProvider({ children }: { children: ReactNode }) {
       const from = draft.setup ?? game;
       if (!from) return;
       const setup: SeatSetup = { block: from.block, astMode: draft.astMode, playerCount: from.playerCount };
-      const snap = draft.setup ? snapshotOf(newGame(draft.setup.block, draft.setup.playerCount)) : snapshotOf(game!);
-      const body = seatUpdate(setup, snap, totalWith(null, 0, setup, snap));
+      const from_ = draft.setup ? newGame(draft.setup.block, draft.setup.playerCount) : game!;
+      const snap = snapshotOf(from_);
+      const body = seatUpdate(setup, snap, totalWith(null, 0, setup, snap), progressOf(from_));
       const request: CreateGameRequest = {
         edition: EDITION[setup.block],
         playerCount: seatCap(setup.block, setup.playerCount),
@@ -332,9 +335,9 @@ export function SharedProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const join = useCallback(
-    async (found: TableView, name: string, nation: string, snap: SeatSnapshot) => {
+    async (found: TableView, name: string, nation: string, snap: SeatSnapshot, progress?: SeatProgress) => {
       const setup: SeatSetup = { block: found.block, astMode: found.astMode, playerCount: found.playerCount };
-      const body = seatUpdate(setup, snap, totalWith(null, 0, setup, snap));
+      const body = seatUpdate(setup, snap, totalWith(null, 0, setup, snap), progress);
       const joined = await client.joinGame(found.code, { name, nation, ...body });
       write(NAME_KEY, name);
       const s: Seat = { code: joined.game.code, seat: joined.seat, token: joined.token, host: false, ...setup };

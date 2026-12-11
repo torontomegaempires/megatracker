@@ -13,7 +13,7 @@ import type { CreateDraft, GroupPass, NewGameSetup, SignInReturn } from '../shar
 import { prepareSignIn, signInErrorText } from '../shared/connect';
 import { suggestGameName } from '../shared/gameNames';
 import type { StandingView, TableView } from '../shared/megagames';
-import { claimUrl, gamePageUrl, GROUP_SIGNIN, SITE_URL, USE_MOCK } from '../shared/megagames';
+import { claimUrl, gamePageUrl, GROUP_SIGNIN, progressOf, SITE_URL, USE_MOCK } from '../shared/megagames';
 import { errorText, MOCK_SIGNIN_PARAM, PassRefused, savedPlayerName, useShared, useStandingsPolling } from '../state/shared';
 import { useGame, useStore } from '../state/store';
 import { AstPositionField, CitiesField, EndTurnButton } from './BoardFields';
@@ -109,6 +109,8 @@ function Standings({ view, onEndTurn }: { view: TableView; onEndTurn: () => void
     }
   };
 
+  // The furthest turn any phone at the table has reached; a seat on an earlier one is marked behind.
+  const tableTurn = Math.max(0, ...view.standings.map((r) => r.turn ?? 0));
   return (
     <>
       <div className="page-head">
@@ -138,6 +140,7 @@ function Standings({ view, onEndTurn }: { view: TableView; onEndTurn: () => void
             key={s.seat}
             row={s}
             mine={s.seat === seat?.seat}
+            behind={!ended && s.turn !== null && s.turn < tableTurn}
             onRemove={
               isHost && !ended && !s.host
                 ? () => {
@@ -266,7 +269,7 @@ function SyncLine({
   );
 }
 
-function StandingRow({ row, mine, onRemove }: { row: StandingView; mine: boolean; onRemove?: () => void }) {
+function StandingRow({ row, mine, behind, onRemove }: { row: StandingView; mine: boolean; behind: boolean; onRemove?: () => void }) {
   const s = row.score;
   const parts = [`Advances ${s.advanceVP}`, `Cities ${s.cities}`, `A.S.T. ${s.astPosition} (+${s.astVP})`];
   if (s.buildingVP) parts.push(`Buildings ${s.buildingVP}`);
@@ -290,6 +293,15 @@ function StandingRow({ row, mine, onRemove }: { row: StandingView; mine: boolean
           {row.name}
           {mine && ' (you)'}
           {row.host && ' · host'}
+          {row.turn !== null && (
+            <>
+              {' · '}
+              <span className={behind ? 'standing-turn is-behind' : 'standing-turn'}>
+                Turn {row.turn}
+                {behind && ', behind'}
+              </span>
+            </>
+          )}
         </div>
         <div className="standing-meta">{parts.join(' · ')}</div>
       </div>
@@ -592,8 +604,8 @@ export function JoinSheet({ initialCode, onJoined, onClose }: { initialCode: str
     setError(null);
     const fresh = !game || differentBlock;
     try {
-      const snapshot = fresh ? snapshotOf(newGame(found.block, found.playerCount)) : snapshotOf(game);
-      const v = await join(found, name.trim(), picked, snapshot);
+      const from = fresh ? newGame(found.block, found.playerCount) : game;
+      const v = await join(found, name.trim(), picked, snapshotOf(from), progressOf(from));
       if (fresh) dispatch({ type: 'start', block: v.block, playerCount: v.playerCount });
       dispatch({ type: 'setView', view: { ast: v.astMode } });
       onJoined?.();

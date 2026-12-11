@@ -2538,6 +2538,11 @@ a.btn {
   color: var(--ink-2);
 }
 
+.standing-turn.is-behind {
+  font-weight: 700;
+  color: var(--ink);
+}
+
 .standing-score {
   font-family: var(--font-card);
   font-weight: 700;

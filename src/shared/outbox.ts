@@ -21,6 +21,8 @@ interface Stored {
   last: string | null;
   /** The server refused this game's Advance list once: later saves leave it out. */
   noAdvances?: boolean;
+  /** The last turn checkpoint queued (JSON), so it is sent once rather than with every save. */
+  checkpoint?: string | null;
 }
 
 export type FlushOutcome =
@@ -52,6 +54,15 @@ const withoutAdvances = (body: SeatUpdateRequest): SeatUpdateRequest => {
   const { advances: _drop, ...rest } = body;
   return rest;
 };
+
+const withoutCheckpoint = (body: SeatUpdateRequest): SeatUpdateRequest => {
+  const { checkpoint: _drop, ...rest } = body;
+  return rest;
+};
+
+/** Mega Games keeps one checkpoint per turn and phase: a later one for the same pair replaces it. */
+const sameCheckpoint = (a: NonNullable<SeatUpdateRequest['checkpoint']>, b: NonNullable<SeatUpdateRequest['checkpoint']>) =>
+  a.turn === b.turn && a.phase === b.phase;
 
 export class Outbox {
   private flushing: Promise<FlushOutcome> | null = null;
@@ -100,7 +111,7 @@ export class Outbox {
 
   /** Starts a fresh queue for a seat the server already holds `sent` for (just created or joined). */
   start(seat: OutboxSeat, sent: SeatUpdateRequest | null) {
-    this.write({ ...empty(seat), last: sent ? JSON.stringify(sent) : null });
+    this.write({ ...empty(seat), last: sent ? JSON.stringify(withoutCheckpoint(sent)) : null, checkpoint: sent?.checkpoint ? JSON.stringify(sent.checkpoint) : null });
   }
 
   clear() {
@@ -114,12 +125,27 @@ export class Outbox {
    */
   saveSeat(seat: OutboxSeat, body: SeatUpdateRequest): boolean {
     const s = this.read(seat);
-    const json = JSON.stringify(body);
-    if (json === s.last || s.ops.some((o) => o.kind === 'finish')) return false;
-    const op: OutboxOp = { kind: 'update', body };
-    if (s.ops.at(-1)?.kind === 'update') s.ops[s.ops.length - 1] = op;
-    else s.ops.push(op);
+    if (s.ops.some((o) => o.kind === 'finish')) return false;
+    // A checkpoint goes out once: saves after it leave it out until a new one is recorded.
+    const checkpoint = body.checkpoint ? JSON.stringify(body.checkpoint) : null;
+    const fresh = checkpoint !== null && checkpoint !== (s.checkpoint ?? null);
+    const rest = withoutCheckpoint(body);
+    const json = JSON.stringify(rest);
+    if (json === s.last && !fresh) return false;
+    let next: SeatUpdateRequest = fresh ? { ...rest, checkpoint: body.checkpoint } : rest;
+    const waiting = s.ops.at(-1);
+    if (waiting?.kind === 'update') {
+      const held = waiting.body.checkpoint;
+      // Replacing the waiting save must not lose its checkpoint: carry it over, unless this save
+      // has one for another turn or phase, which then waits behind it.
+      if (held && !next.checkpoint) next = { ...next, checkpoint: held };
+      if (held && next.checkpoint && !sameCheckpoint(held, next.checkpoint)) s.ops.push({ kind: 'update', body: next });
+      else s.ops[s.ops.length - 1] = { kind: 'update', body: next };
+    } else {
+      s.ops.push({ kind: 'update', body: next });
+    }
     s.last = json;
+    if (fresh) s.checkpoint = checkpoint;
     this.write(s);
     return true;
   }
