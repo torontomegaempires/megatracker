@@ -2556,7 +2556,7 @@ a.btn {
 }
 
 /* The order of movement from the census: nations in a wrapping row, largest census first. */
-.movement h3 {
+.list-title {
   margin: 0 0 6px;
   font-family: var(--font-card);
   font-size: 15px;
@@ -2573,7 +2573,6 @@ a.btn {
   margin: 0;
   padding: 0;
   list-style: none;
-  counter-reset: move;
 }
 
 .movement-order li {
@@ -2583,13 +2582,12 @@ a.btn {
   font-family: var(--font-card);
   font-size: 17px;
   font-weight: 600;
-  counter-increment: move;
 }
 
-.movement-order li::before {
-  content: counter(move) ".";
+.movement-order li + li::before {
+  content: "→";
+  margin-right: 4px;
   color: var(--ink-2);
-  font-variant-numeric: tabular-nums;
 }
 
 .movement-census {
@@ -2606,6 +2604,15 @@ a.btn {
   letter-spacing: 0.03em;
   text-transform: uppercase;
   color: var(--ink-2);
+}
+
+.standings-title {
+  margin: 16px 2px 6px;
+}
+
+.movement-note {
+  margin: -2px 0 8px;
+  font-size: 13px;
 }
 
 .movement-waiting {
