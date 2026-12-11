@@ -101,6 +101,36 @@ export interface GameState {
   buildings: BuildingsState;
   /** Calamities drawn this turn, waiting to be resolved (by name). */
   calamities: string[];
+  /** This phone's turn, from 1. Each phone moves on its own turn with its end-of-turn checkpoint. */
+  turn: number;
+  /** The turn each board value was last set on. A value set before the current turn may be out of date. */
+  setOn: SetOn;
+  /** Checkpoints recorded on this phone, oldest turn first, at most one per turn and phase. */
+  turns: TurnCheckpoint[];
+}
+
+/** The turn cities, map tokens and treasury were last set on. */
+export interface SetOn {
+  cities: number;
+  tokens: number;
+  treasury: number;
+}
+
+/** A point in the sequence of play where the board is recorded. Only the A.S.T. alteration so far. */
+export type TurnPhase = 'ast';
+
+/** The board and score as they stood at a checkpoint. */
+export interface TurnCheckpoint {
+  turn: number;
+  phase: TurnPhase;
+  cities: number;
+  /** Population tokens on the map. */
+  population: number;
+  treasury: number;
+  astPos: number;
+  score: number;
+  /** When it was recorded, as an ISO 8601 time. */
+  at: string;
 }
 
 /** Population tokens each player has in all. */
@@ -206,6 +236,92 @@ export function loadGoal(saved: unknown, block: BlockId): string[] {
   return [...new Set(saved.filter((n): n is string => typeof n === 'string' && rules.byName.has(n)))];
 }
 
+/** Turns run from 1 up to this, the most Mega Games accepts. */
+export const MAX_TURN = 60;
+
+const turnNumber = (v: unknown, fallback: number) =>
+  typeof v === 'number' && Number.isFinite(v) ? Math.max(1, Math.min(MAX_TURN, Math.round(v))) : fallback;
+
+/**
+ * Turn tracking from a saved game. Games saved before it start on turn 1 with every value set on
+ * turn 1; a value can't have been set after the current turn.
+ */
+export function loadTurns(saved: { turn?: unknown; setOn?: unknown; turns?: unknown }): Pick<GameState, 'turn' | 'setOn' | 'turns'> {
+  const turn = turnNumber(saved.turn, 1);
+  const on = (saved.setOn ?? {}) as Partial<Record<keyof SetOn, unknown>>;
+  const setOn: SetOn = {
+    cities: Math.min(turn, turnNumber(on.cities, 1)),
+    tokens: Math.min(turn, turnNumber(on.tokens, 1)),
+    treasury: Math.min(turn, turnNumber(on.treasury, 1)),
+  };
+  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  const turns: TurnCheckpoint[] = [];
+  for (const raw of Array.isArray(saved.turns) ? saved.turns : []) {
+    const c = (raw ?? {}) as Record<string, unknown>;
+    const values = [c.turn, c.cities, c.population, c.treasury, c.astPos, c.score].map(num);
+    if (c.phase !== 'ast' || typeof c.at !== 'string' || values.some((v) => v === null)) continue;
+    const [t, cities, population, treasury, astPos, score] = values as number[];
+    turns.push({ turn: turnNumber(t, 1), phase: 'ast', cities, population, treasury, astPos, score, at: c.at });
+  }
+  return { turn, setOn, turns: keepLatest(turns) };
+}
+
+/** One checkpoint per turn and phase (the last one recorded), oldest turn first. */
+function keepLatest(turns: TurnCheckpoint[]): TurnCheckpoint[] {
+  const byKey = new Map<string, TurnCheckpoint>();
+  for (const c of turns) {
+    const key = `${c.turn}:${c.phase}`;
+    byKey.delete(key);
+    byKey.set(key, c);
+  }
+  return [...byKey.values()].sort((a, b) => a.turn - b.turn);
+}
+
+/** Marks the board values that differ between two states as set on the current turn. */
+function markSet(before: GameState, after: GameState): GameState {
+  const changed = {
+    cities: before.board.cities !== after.board.cities,
+    tokens: before.board.tokens !== after.board.tokens,
+    treasury: before.funding.treasury !== after.funding.treasury,
+  };
+  if (!changed.cities && !changed.tokens && !changed.treasury) return after;
+  const setOn = { ...after.setOn };
+  for (const k of Object.keys(changed) as (keyof SetOn)[]) if (changed[k]) setOn[k] = after.turn;
+  return { ...after, setOn };
+}
+
+/** Board values last set before the current turn: a reminder to check them, nothing more. */
+export function staleValues(state: GameState): Record<keyof SetOn, boolean> {
+  const { turn, setOn } = state;
+  return { cities: setOn.cities < turn, tokens: setOn.tokens < turn, treasury: setOn.treasury < turn };
+}
+
+/**
+ * The end-of-turn checkpoint: the succession marker moves to `astPosition`, the board as it stands
+ * is recorded with `score` (worked out by the caller, who knows the shared game), every board
+ * value counts as confirmed this turn, and the next turn starts.
+ */
+function endTurn(state: GameState, astPosition: number, score: number, at: string): GameState {
+  const astPos = Math.max(1, Math.round(astPosition));
+  const checkpoint: TurnCheckpoint = {
+    turn: state.turn,
+    phase: 'ast',
+    cities: state.board.cities,
+    population: state.board.tokens,
+    treasury: state.funding.treasury,
+    astPos,
+    score,
+    at,
+  };
+  return {
+    ...state,
+    board: { ...state.board, astPosition: astPos },
+    setOn: { cities: state.turn, tokens: state.turn, treasury: state.turn },
+    turns: keepLatest([...state.turns, checkpoint]),
+    turn: Math.min(MAX_TURN, state.turn + 1),
+  };
+}
+
 export function startingCredits(playerCount: number): number {
   if (playerCount === 4 || playerCount === 6 || playerCount === 12) return 5;
   if (playerCount === 3 || playerCount === 5) return 10;
@@ -241,6 +357,9 @@ export function newGame(block: BlockId, playerCount: number, buildings = false, 
     board: { cities: 0, tokens: 1, tokensAsReserve: false, astPosition: 1 },
     buildings: newBuildings(buildings),
     calamities: [],
+    turn: 1,
+    setOn: { cities: 1, tokens: 1, treasury: 1 },
+    turns: [],
   };
 }
 
@@ -272,7 +391,11 @@ export type Action =
   | { type: 'toggleSacrifice'; id: string }
   | { type: 'sacrificeBuilding'; id: string }
   | { type: 'toggleCalamity'; name: string }
-  | { type: 'clearCalamities' };
+  | { type: 'clearCalamities' }
+  /** `score` is the total after the move, as the shared game (or the same formula alone) scores it; `at` is an ISO time. */
+  | { type: 'endTurn'; astPosition: number; score: number; at: string }
+  /** Corrects the turn number; nothing is recorded. */
+  | { type: 'setTurn'; turn: number };
 
 function addCredits(a: Credits, b: Partial<Credits>): Credits {
   const out = { ...a };
@@ -359,7 +482,19 @@ function buy(state: GameState, chosen?: Spend): GameState {
 }
 
 export function reducer(state: GameState, action: Action): GameState {
+  // Cities, map tokens and treasury remember the turn they were last changed on, however they change.
+  return markSet(state, apply(state, action));
+}
+
+function apply(state: GameState, action: Action): GameState {
   switch (action.type) {
+    case 'endTurn':
+      return endTurn(state, action.astPosition, action.score, action.at);
+    case 'setTurn': {
+      const turn = turnNumber(action.turn, state.turn);
+      const s = state.setOn;
+      return { ...state, turn, setOn: { cities: Math.min(turn, s.cities), tokens: Math.min(turn, s.tokens), treasury: Math.min(turn, s.treasury) } };
+    }
     case 'toggleConsider': {
       const { name } = action;
       if (state.owned.includes(name) || isBarred(state, name)) return state;

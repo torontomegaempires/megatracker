@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useReducer, type ReactNo
 import type { BlockId } from '../data';
 import { BLOCKS } from '../data';
 import type { Action, GameState } from '../engine/game';
-import { loadBuildings, loadCalamities, loadFunding, loadGoal, loadHeritage, loadView, newGame, reducer as gameReducer } from '../engine/game';
+import { loadBuildings, loadCalamities, loadFunding, loadGoal, loadHeritage, loadTurns, loadView, newGame, reducer as gameReducer } from '../engine/game';
 
 const STORAGE_KEY = 'megatracker:game';
 
@@ -33,6 +33,7 @@ function load(): GameState | null {
       heritage: loadHeritage(data.heritage),
       buildings: loadBuildings(data.buildings, data.block),
       calamities: loadCalamities(data.calamities, data.block),
+      ...loadTurns(data),
     };
   } catch {
     return null;

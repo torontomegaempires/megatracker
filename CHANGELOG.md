@@ -13,6 +13,8 @@ The live version shows in the app (Menu, and About) and at `/version.json` on th
 ### Added
 
 - Your cities, population, treasury and stock now show under the credits on every tab. Tap them to change any of them, or your A.S.T. position, from one place. The stock is whatever of your 55 tokens isn't on the map or in your treasury, and it turns red if the counts add up to more than 55. Population turns red when it can't support your cities.
+- A turn counter and an End turn button, in the board sheet and on the Game tab. Ending your turn shows your cities, population and treasury to check, and your A.S.T. position moved up one, beside what the next age needs (for example "Middle Bronze Age: 3 cities ✗ (you have 2), 5 VP ✓"). You choose where your marker goes; nothing is required. Change the turn in the board sheet if it slips.
+- Cities, population and treasury you haven't changed since an earlier turn fade under the credits, with the turn they were last set on (T3), as a reminder to check them.
 
 ### Changed
 
