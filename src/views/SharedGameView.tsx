@@ -16,7 +16,8 @@ import type { StandingView, TableView } from '../shared/megagames';
 import { claimUrl, gamePageUrl, GROUP_SIGNIN, progressOf, SITE_URL, USE_MOCK } from '../shared/megagames';
 import { errorText, MOCK_SIGNIN_PARAM, PassRefused, savedPlayerName, useShared, useStandingsPolling } from '../state/shared';
 import { useGame, useStore } from '../state/store';
-import { AstPositionField, CitiesField, EndTurnButton } from './BoardFields';
+import { movementOrder } from '../engine/sequence';
+import { AstPositionField, CitiesField, EndTurnButton, ThisTurn } from './BoardFields';
 
 const astLabel = (m: SharedAstMode) => (m === 'basic' ? 'Basic A.S.T.' : 'Expert A.S.T.');
 
@@ -69,7 +70,8 @@ export function SharedGameView({
             Share your score with the table. One player creates a game and reads out its code; everyone else joins with it. Each
             phone then shows every nation’s score, rank and A.S.T. era as the game goes on.
           </p>
-          <div className="shared-me">
+          <div className="panel shared-me">
+            <ThisTurn />
             <EndTurnButton onClick={onEndTurn} />
           </div>
           <div className="shared-actions">
@@ -127,12 +129,15 @@ function Standings({ view, onEndTurn }: { view: TableView; onEndTurn: () => void
 
       {!ended && (
         <div className="panel shared-me">
+          <ThisTurn />
           <AstPositionField />
           <CitiesField />
           <SyncLine status={status} pending={pending} finishing={finishing} live={live} onRetry={sendNow} />
           <EndTurnButton onClick={onEndTurn} />
         </div>
       )}
+
+      {!ended && <MovementOrder standings={view.standings} />}
 
       <ol className="standings" aria-label="Standings">
         {view.standings.map((s) => (
@@ -266,6 +271,37 @@ function SyncLine({
           ? 'Your score is shared. Standings update live.'
           : 'Your score is shared. Standings refresh every few seconds.'}
     </p>
+  );
+}
+
+/**
+ * The order of movement from the latest census any phone has taken: largest first, holders of
+ * Military or Military Strategy after everyone else. Seats that haven't counted for that turn are
+ * listed apart, as their place isn't known yet.
+ */
+function MovementOrder({ standings }: { standings: StandingView[] }) {
+  const censusTurn = Math.max(0, ...standings.map((s) => s.census?.turn ?? 0));
+  if (!censusTurn) return null;
+  const { order, uncounted } = movementOrder(
+    standings.map((s) => ({ ...s, id: String(s.seat), census: s.census?.turn === censusTurn ? s.census.count : null })),
+  );
+  return (
+    <section className="panel movement" aria-label={`Order of movement, turn ${censusTurn}`}>
+      <h3>Movement order · turn {censusTurn}</h3>
+      <ol className="movement-order">
+        {order.map((s) => (
+          <li key={s.seat}>
+            <NationSwatch nation={s.nation} />
+            <span>{s.nation}</span>
+            <span className="num movement-census" aria-label={`census ${s.census}`}>
+              {s.census}
+            </span>
+            {s.movesLast && <span className="movement-last">Military</span>}
+          </li>
+        ))}
+      </ol>
+      {uncounted.length > 0 && <p className="muted movement-waiting">Not counted yet: {uncounted.map((s) => s.nation).join(', ')}</p>}
+    </section>
   );
 }
 

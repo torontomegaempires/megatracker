@@ -1,6 +1,7 @@
 import type { Advance, BlockId } from '../data';
 import { buildingIn, rulesFor } from '../data';
 import type { GameState } from './game';
+import { MAX_TURN, TOKEN_POOL } from './game';
 import type { AstAge } from './selectors';
 import { AST, ageProgress, buildingsOn, pointsForBuildings } from './selectors';
 
@@ -22,6 +23,8 @@ export interface SeatSnapshot {
   astPosition: number;
   /** The player's special buildings, or null when the game doesn't use them. */
   buildings: { civ: string | null; owned: string | null; controlled: string[] } | null;
+  /** The player's latest census, for the table's order of movement. Not part of the score. */
+  census?: { turn: number; count: number } | null;
 }
 
 export function snapshotOf(state: GameState): SeatSnapshot {
@@ -31,6 +34,7 @@ export function snapshotOf(state: GameState): SeatSnapshot {
     cities: state.board.cities,
     astPosition: state.board.astPosition,
     buildings: buildingsOn(state) ? { civ, owned, controlled: [...controlled] } : null,
+    census: state.census ? { ...state.census } : null,
   };
 }
 
@@ -52,11 +56,17 @@ export function cleanSnapshot(block: BlockId, raw: unknown): SeatSnapshot {
       controlled: Array.isArray(b.controlled) ? [...new Set(b.controlled.filter(known))] : [],
     };
   }
+  const c = (s.census && typeof s.census === 'object' ? s.census : {}) as Record<string, unknown>;
+  const census =
+    typeof c.turn === 'number' && typeof c.count === 'number' && Number.isFinite(c.turn) && Number.isFinite(c.count)
+      ? { turn: clampInt(c.turn, 1, MAX_TURN, 1), count: clampInt(c.count, 0, TOKEN_POOL, 0) }
+      : null;
   return {
     owned,
     cities: clampInt(s.cities, 0, MAX_CITIES, 0),
     astPosition: clampInt(s.astPosition, AST_START, AST_MAX, AST_START),
     buildings,
+    census,
   };
 }
 

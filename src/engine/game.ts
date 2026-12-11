@@ -107,6 +107,10 @@ export interface GameState {
   setOn: SetOn;
   /** Checkpoints recorded on this phone, oldest turn first, at most one per turn and phase. */
   turns: TurnCheckpoint[];
+  /** Tax collected, and on which turn: offered again on a later turn. */
+  taxed: { turn: number; amount: number } | null;
+  /** The census (population on the map after Population Expansion), and on which turn. */
+  census: { turn: number; count: number } | null;
 }
 
 /** The turn cities, map tokens and treasury were last set on. */
@@ -246,7 +250,13 @@ const turnNumber = (v: unknown, fallback: number) =>
  * Turn tracking from a saved game. Games saved before it start on turn 1 with every value set on
  * turn 1; a value can't have been set after the current turn.
  */
-export function loadTurns(saved: { turn?: unknown; setOn?: unknown; turns?: unknown }): Pick<GameState, 'turn' | 'setOn' | 'turns'> {
+export function loadTurns(saved: {
+  turn?: unknown;
+  setOn?: unknown;
+  turns?: unknown;
+  taxed?: unknown;
+  census?: unknown;
+}): Pick<GameState, 'turn' | 'setOn' | 'turns' | 'taxed' | 'census'> {
   const turn = turnNumber(saved.turn, 1);
   const on = (saved.setOn ?? {}) as Partial<Record<keyof SetOn, unknown>>;
   const setOn: SetOn = {
@@ -263,7 +273,22 @@ export function loadTurns(saved: { turn?: unknown; setOn?: unknown; turns?: unkn
     const [t, cities, population, treasury, astPos, score] = values as number[];
     turns.push({ turn: turnNumber(t, 1), phase: 'ast', cities, population, treasury, astPos, score, at: c.at });
   }
-  return { turn, setOn, turns: keepLatest(turns) };
+  // Tax and census belong to a turn; one saved on a later turn than the game's is dropped.
+  const onTurn = <K extends string>(raw: unknown, key: K) => {
+    const o = (raw ?? {}) as Record<string, unknown>;
+    const t = num(o.turn);
+    const n = num(o[key]);
+    return t !== null && n !== null && n >= 0 && t >= 1 && t <= turn ? { turn: Math.round(t), n: Math.round(n) } : null;
+  };
+  const taxed = onTurn(saved.taxed, 'amount');
+  const census = onTurn(saved.census, 'count');
+  return {
+    turn,
+    setOn,
+    turns: keepLatest(turns),
+    taxed: taxed && { turn: taxed.turn, amount: taxed.n },
+    census: census && { turn: census.turn, count: Math.min(TOKEN_POOL, census.n) },
+  };
 }
 
 /** One checkpoint per turn and phase (the last one recorded), oldest turn first. */
@@ -360,6 +385,8 @@ export function newGame(block: BlockId, playerCount: number, buildings = false, 
     turn: 1,
     setOn: { cities: 1, tokens: 1, treasury: 1 },
     turns: [],
+    taxed: null,
+    census: null,
   };
 }
 
@@ -395,7 +422,13 @@ export type Action =
   /** `score` is the total after the move, as the shared game (or the same formula alone) scores it; `at` is an ISO time. */
   | { type: 'endTurn'; astPosition: number; score: number; at: string }
   /** Corrects the turn number; nothing is recorded. */
-  | { type: 'setTurn'; turn: number };
+  | { type: 'setTurn'; turn: number }
+  /** Tax Collection: `amount` tokens from stock to treasury, once per turn. */
+  | { type: 'collectTax'; amount: number }
+  /** Takes back this turn's tax. */
+  | { type: 'undoTax' }
+  /** The census: population on the map is `count`. */
+  | { type: 'takeCensus'; count: number };
 
 function addCredits(a: Credits, b: Partial<Credits>): Credits {
   const out = { ...a };
@@ -490,10 +523,40 @@ function apply(state: GameState, action: Action): GameState {
   switch (action.type) {
     case 'endTurn':
       return endTurn(state, action.astPosition, action.score, action.at);
+    case 'collectTax': {
+      // Tax comes from stock, so it can't be more than stock holds; a second collection replaces the first.
+      const back = state.taxed?.turn === state.turn ? state.taxed.amount : 0;
+      const treasury = state.funding.treasury - back;
+      const stock = Math.max(0, TOKEN_POOL - state.board.tokens - treasury);
+      const amount = Math.max(0, Math.min(stock, Math.round(action.amount)));
+      return {
+        ...state,
+        funding: { ...state.funding, treasury: treasury + amount },
+        taxed: { turn: state.turn, amount },
+        setOn: { ...state.setOn, treasury: state.turn },
+      };
+    }
+    case 'undoTax': {
+      if (state.taxed?.turn !== state.turn) return state;
+      return { ...state, funding: { ...state.funding, treasury: Math.max(0, state.funding.treasury - state.taxed.amount) }, taxed: null };
+    }
+    case 'takeCensus': {
+      const count = Math.max(0, Math.min(TOKEN_POOL, Math.round(action.count)));
+      // Counting confirms population even when it hasn't changed.
+      return { ...state, board: { ...state.board, tokens: count }, census: { turn: state.turn, count }, setOn: { ...state.setOn, tokens: state.turn } };
+    }
     case 'setTurn': {
       const turn = turnNumber(action.turn, state.turn);
       const s = state.setOn;
-      return { ...state, turn, setOn: { cities: Math.min(turn, s.cities), tokens: Math.min(turn, s.tokens), treasury: Math.min(turn, s.treasury) } };
+      // Tax and census from turns after the corrected one didn't happen yet.
+      const kept = <T extends { turn: number }>(r: T | null) => (r && r.turn <= turn ? r : null);
+      return {
+        ...state,
+        turn,
+        setOn: { cities: Math.min(turn, s.cities), tokens: Math.min(turn, s.tokens), treasury: Math.min(turn, s.treasury) },
+        taxed: kept(state.taxed),
+        census: kept(state.census),
+      };
     }
     case 'toggleConsider': {
       const { name } = action;

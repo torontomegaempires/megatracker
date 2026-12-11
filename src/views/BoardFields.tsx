@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { rulesFor } from '../data';
 import { MAX_TURN, staleValues, TOKEN_POOL } from '../engine/game';
 import { mapFromStock, potentialCities, tokenCount } from '../engine/selectors';
+import { BASE_TAX_RATE, taxDue, taxRates } from '../engine/sequence';
 import type { SharedAstMode } from '../engine/standings';
 import { AST_MAX, AST_START, checkpointScore, LATE_IRON_AGE_POSITION, MAX_CITIES, nextAgeChecks } from '../engine/standings';
 import { Sheet } from '../components/Sheet';
@@ -161,6 +162,123 @@ export function TurnField() {
   );
 }
 
+/**
+ * Tax Collection for this turn: tax from stock into treasury, with the rate your Advances allow
+ * and any shortfall. Offered once a turn; it can be undone, or skipped.
+ */
+function TaxRow() {
+  const { game, dispatch } = useGame();
+  const rates = taxRates(game);
+  const [rate, setRate] = useState(BASE_TAX_RATE);
+  const done = game.taxed?.turn === game.turn ? game.taxed : null;
+  if (done) {
+    return (
+      <div className="field turn-row is-done">
+        <label>
+          Tax collected
+          <span className="hint num">{done.amount} from stock into treasury</span>
+        </label>
+        <button type="button" className="btn btn-quiet" onClick={() => dispatch({ type: 'undoTax' })}>
+          Undo
+        </button>
+      </div>
+    );
+  }
+  const tax = taxDue(game, rates.includes(rate) ? rate : BASE_TAX_RATE);
+  const cities = `${tax.taxedCities} ${tax.taxedCities === 1 ? 'city' : 'cities'}`;
+  return (
+    <div className="field stack turn-row">
+      <div className="turn-row-main">
+        <label>
+          Collect tax
+          <span className="hint num">
+            {cities} × {tax.rate} = {tax.due} from stock{tax.exemptBy && ` (2 exempt: ${tax.exemptBy})`}
+          </span>
+        </label>
+        <button type="button" className="btn" onClick={() => dispatch({ type: 'collectTax', amount: tax.collected })}>
+          Collect {tax.collected}
+        </button>
+      </div>
+      {rates.length > 1 && (
+        <Segmented
+          label="Tax rate"
+          value={tax.rate}
+          onChange={setRate}
+          options={rates.map((r) => ({ value: r, label: `Rate ${r}` }))}
+        />
+      )}
+      {tax.short > 0 && (
+        <p className={`field-problem${tax.protectedBy ? '' : ' bad'}`}>
+          Stock has {tax.collected}: {tax.short} short.{' '}
+          {tax.protectedBy ? `No tax revolt (${tax.protectedBy}).` : 'Tax revolt: resolve it at the table.'}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** The census in Population Expansion: population on the map, which sets the order of movement. */
+function CensusRow() {
+  const { game, dispatch } = useGame();
+  const done = game.census?.turn === game.turn ? game.census : null;
+  const [editing, setEditing] = useState(false);
+  // Follows population on the map until you change it here.
+  const [draft, setCount] = useState<number | null>(null);
+  const count = draft ?? game.board.tokens;
+  if (done && !editing) {
+    return (
+      <div className="field turn-row is-done">
+        <label>
+          Census taken
+          <span className="hint num">{done.count} on the map</span>
+        </label>
+        <button
+          type="button"
+          className="btn btn-quiet"
+          onClick={() => {
+            setCount(done.count);
+            setEditing(true);
+          }}
+        >
+          Change
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="field stack turn-row">
+      <label>
+        Take census
+        <span className="hint">Population on the map after expansion. It sets the order of movement.</span>
+      </label>
+      <div className="turn-row-main">
+        <Stepper editable label="census" value={count} min={0} max={TOKEN_POOL} onChange={setCount} />
+        <button
+          type="button"
+          className="btn"
+          onClick={() => {
+            dispatch({ type: 'takeCensus', count });
+            setCount(null);
+            setEditing(false);
+          }}
+        >
+          Count {count}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** What the start of this turn asks for: tax, then the census. Both optional. */
+export function ThisTurn() {
+  return (
+    <>
+      <TaxRow />
+      <CensusRow />
+    </>
+  );
+}
+
 export function EndTurnButton({ onClick, primary = false }: { onClick: () => void; primary?: boolean }) {
   const { game } = useGame();
   return (
@@ -175,6 +293,10 @@ export function BoardSheet({ onClose, onEndTurn }: { onClose: () => void; onEndT
   const unsupported = potentialCities(game).lacking;
   return (
     <Sheet title="Your board" subtitle={`Turn ${game.turn}`} onClose={onClose} footer={<EndTurnButton primary onClick={onEndTurn} />}>
+      <div className="section">
+        <h3>This turn</h3>
+        <ThisTurn />
+      </div>
       <div className="section">
         <TurnField />
         <CitiesField />
