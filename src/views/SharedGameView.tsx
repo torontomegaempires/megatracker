@@ -275,7 +275,7 @@ function SyncLine({
 }
 
 /**
- * The order of movement from the latest census any phone has taken: smallest first, holders of
+ * The order of movement from the latest census any phone has taken: largest first, holders of
  * Military or Military Strategy after everyone else. Seats that haven't counted for that turn are
  * listed apart, as their place isn't known yet.
  */

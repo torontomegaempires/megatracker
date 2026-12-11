@@ -101,16 +101,16 @@ describe('census', () => {
 describe('movement order', () => {
   const seat = (nation: string, census: number | null, movesLast = false) => ({ id: nation, nation, census, movesLast });
 
-  it('moves the smallest census first, ties to the nation earlier on the A.S.T.', () => {
+  it('moves the largest census first, ties to the nation earlier on the A.S.T.', () => {
     // Minoa is 1st on the A.S.T., Egypt 17th.
-    const { order, uncounted } = movementOrder([seat('Rome', 31), seat('Egypt', 12), seat('Minoa', 12), seat('Babylon', null)]);
-    expect(order.map((s) => s.nation)).toEqual(['Minoa', 'Egypt', 'Rome']);
+    const { order, uncounted } = movementOrder([seat('Hellas', 5), seat('Egypt', 12), seat('Rome', 31), seat('Minoa', 12), seat('Babylon', null)]);
+    expect(order.map((s) => s.nation)).toEqual(['Rome', 'Minoa', 'Egypt', 'Hellas']);
     expect(uncounted.map((s) => s.nation)).toEqual(['Babylon']);
   });
 
   it('moves holders of Military or Military Strategy after everyone without, whatever their census', () => {
     const { order } = movementOrder([seat('Rome', 40), seat('Minoa', 5, true), seat('Egypt', 3, true), seat('Hellas', 20)]);
-    expect(order.map((s) => s.nation)).toEqual(['Hellas', 'Rome', 'Egypt', 'Minoa']);
+    expect(order.map((s) => s.nation)).toEqual(['Rome', 'Hellas', 'Minoa', 'Egypt']);
   });
 
   it('knows Military in The West and Military Strategy in The Far East', () => {

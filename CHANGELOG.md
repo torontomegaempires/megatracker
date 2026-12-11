@@ -17,7 +17,7 @@ The live version shows in the app (Menu, and About) and at `/version.json` on th
 - Cities, population and treasury you haven't changed since an earlier turn fade under the credits, with the turn they were last set on (T3), as a reminder to check them.
 - In a shared game, your population, treasury and turn now go to Mega Games with your score, and each turn you end is kept there turn by turn. The Game tab shows which turn each player is on, and marks anyone behind the furthest turn at the table.
 - Collect tax and take your census from This turn, in the board sheet and on the Game tab. Tax works out cities × rate from stock into treasury, offers the rates Coinage and Monarchy allow, leaves out the cities School of Principle exempts, and warns of a tax revolt when stock runs short (or says Democracy or Advanced Tax System stops it). Undo it if you tapped by mistake.
-- Shared games show the order of movement from everyone's census: smallest population first, ties to the nation earlier on the A.S.T., and nations holding Military (or Military Strategy in The Far East) after everyone without. Anyone who hasn't counted yet is listed apart.
+- Shared games show the order of movement from everyone's census: largest population first, ties to the nation earlier on the A.S.T., and nations holding Military (or Military Strategy in The Far East) after everyone without. Anyone who hasn't counted yet is listed apart.
 
 ### Changed
 

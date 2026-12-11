@@ -2555,7 +2555,7 @@ a.btn {
   color: var(--ink-2);
 }
 
-/* The order of movement from the census: nations in a wrapping row, smallest census first. */
+/* The order of movement from the census: nations in a wrapping row, largest census first. */
 .movement h3 {
   margin: 0 0 6px;
   font-family: var(--font-card);

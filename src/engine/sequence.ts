@@ -79,14 +79,14 @@ const astRank = (nation: string) => nationByName(nation)?.ast ?? Number.MAX_SAFE
 
 /**
  * The order of movement: players holding Military or Military Strategy move after everyone
- * without; within each group the smallest census moves first, and ties go to the nation earlier
+ * without; within each group the largest census moves first, and ties go to the nation earlier
  * on the A.S.T. Seats that haven't counted this turn are kept apart, in A.S.T. order.
  */
 export function movementOrder<T extends CensusEntry>(entries: T[]): { order: T[]; uncounted: T[] } {
   const byAst = (a: T, b: T) => astRank(a.nation) - astRank(b.nation) || a.nation.localeCompare(b.nation);
   const order = entries
     .filter((e) => e.census !== null)
-    .sort((a, b) => Number(a.movesLast) - Number(b.movesLast) || a.census! - b.census! || byAst(a, b));
+    .sort((a, b) => Number(a.movesLast) - Number(b.movesLast) || b.census! - a.census! || byAst(a, b));
   const uncounted = entries.filter((e) => e.census === null).sort(byAst);
   return { order, uncounted };
 }
