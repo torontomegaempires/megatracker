@@ -236,8 +236,8 @@ export function loadGoal(saved: unknown, block: BlockId): string[] {
   return [...new Set(saved.filter((n): n is string => typeof n === 'string' && rules.byName.has(n)))];
 }
 
-/** Turns run from 1 up to this; it only guards against a typo. */
-export const MAX_TURN = 99;
+/** Turns run from 1 up to this, the most Mega Games accepts. */
+export const MAX_TURN = 60;
 
 const turnNumber = (v: unknown, fallback: number) =>
   typeof v === 'number' && Number.isFinite(v) ? Math.max(1, Math.min(MAX_TURN, Math.round(v))) : fallback;

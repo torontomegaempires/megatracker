@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { RULES } from '../data';
 import type { Action, GameState } from './game';
-import { loadTurns, newGame, reducer, staleValues } from './game';
+import { loadTurns, MAX_TURN, newGame, reducer, staleValues } from './game';
 import { checkpointScore, nextAgeChecks } from './standings';
 
 const run = (g: GameState, ...actions: Action[]) => actions.reduce(reducer, g);
@@ -71,6 +71,19 @@ describe('turns', () => {
     expect(g.setOn).toEqual({ cities: 2, tokens: 2, treasury: 2 });
     expect(g.turns).toHaveLength(2);
     expect(run(g, { type: 'setTurn', turn: 0 }).turn).toBe(1);
+  });
+
+  it('never goes past turn 60, the most Mega Games accepts', () => {
+    expect(MAX_TURN).toBe(60);
+    const g = run(newGame('west', 5), { type: 'setTurn', turn: 61 });
+    expect(g.turn).toBe(60);
+    const ended = run(g, end(2));
+    expect(ended.turn).toBe(60);
+    expect(ended.turns.map((c) => c.turn)).toEqual([60]);
+    expect(loadTurns({ turn: 99, turns: [{ turn: 99, phase: 'ast', cities: 0, population: 1, treasury: 0, astPos: 2, score: 5, at: 'x' }] })).toMatchObject({
+      turn: 60,
+      turns: [{ turn: 60 }],
+    });
   });
 });
 
