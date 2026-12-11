@@ -139,6 +139,7 @@ function Standings({ view, onEndTurn }: { view: TableView; onEndTurn: () => void
 
       {!ended && <MovementOrder standings={view.standings} />}
 
+      <h3 className="list-title standings-title">Standings</h3>
       <ol className="standings" aria-label="Standings">
         {view.standings.map((s) => (
           <StandingRow
@@ -287,15 +288,14 @@ function MovementOrder({ standings }: { standings: StandingView[] }) {
   );
   return (
     <section className="panel movement" aria-label={`Order of movement, turn ${censusTurn}`}>
-      <h3>Movement order · turn {censusTurn}</h3>
+      <h3 className="list-title">Movement order · turn {censusTurn}</h3>
+      <p className="muted movement-note">By census: most tokens on the map moves first.</p>
       <ol className="movement-order">
         {order.map((s) => (
           <li key={s.seat}>
             <NationSwatch nation={s.nation} />
             <span>{s.nation}</span>
-            <span className="num movement-census" aria-label={`census ${s.census}`}>
-              {s.census}
-            </span>
+            <span className="num movement-census">{s.census} tokens</span>
             {s.movesLast && <span className="movement-last">Military</span>}
           </li>
         ))}
