@@ -295,7 +295,7 @@ function MovementOrder({ standings }: { standings: StandingView[] }) {
           <li key={s.seat}>
             <NationSwatch nation={s.nation} />
             <span>{s.nation}</span>
-            <span className="num movement-census">{s.census} tokens</span>
+            <span className="num movement-census">{s.census}</span>
             {s.movesLast && <span className="movement-last">Military</span>}
           </li>
         ))}
