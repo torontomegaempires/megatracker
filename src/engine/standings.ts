@@ -142,3 +142,45 @@ export function standings(block: BlockId, mode: SharedAstMode, seats: SeatInput[
   });
   return scored;
 }
+
+/**
+ * This phone's score for an end-of-turn checkpoint, as the shared game scores it: `others` are
+ * the other seats' A.S.T. positions, which decide the solo Late Iron Age bonus. Without a shared
+ * game, pass none.
+ */
+export function checkpointScore(state: GameState, mode: SharedAstMode, astPosition: number, others: number[] = []): number {
+  const me = { id: 'me', name: '', nation: '', snapshot: { ...snapshotOf(state), astPosition } };
+  const rest = others.map((pos, i) => ({ id: String(i), name: '', nation: '', snapshot: { owned: [], cities: 0, astPosition: pos, buildings: null } }));
+  return standings(state.block, mode, [me, ...rest]).find((s) => s.id === 'me')!.score.total;
+}
+
+/** One requirement of an age, met or not, with what the player has. */
+export interface AgeCheck {
+  /** As the A.S.T. prints it, e.g. "3 cities" or "5 VP". */
+  label: string;
+  ok: boolean;
+  have: number;
+}
+
+/**
+ * The next age to reach after the latest one whose requirements are all met (cities included),
+ * with each requirement checked. Null once the Late Iron Age is reached.
+ */
+export function nextAgeChecks(state: GameState, mode: SharedAstMode): { age: AstAge; checks: AgeCheck[] } | null {
+  const rules = rulesFor(state.block);
+  const advances = state.owned.map((n) => rules.byName.get(n)).filter((a): a is Advance => !!a);
+  const { cities } = state.board;
+  const ages = AST[mode];
+  const reached = qualifiedAge(mode, advances, cities);
+  const age = ages[ages.indexOf(reached) + 1];
+  if (!age) return null;
+  const parts = age.text.split(', ');
+  const vp = advances.reduce((t, a) => t + a.vp, 0);
+  const cards = advances.filter((a) => a.price >= age.minPrice && a.price <= age.maxPrice).length;
+  const checks: AgeCheck[] = [{ label: parts[0], ok: cities >= age.cities, have: cities }];
+  for (const label of parts.slice(1)) {
+    if (label.endsWith(' VP')) checks.push({ label, ok: vp >= age.vp, have: vp });
+    else checks.push({ label, ok: cards >= age.cards, have: cards });
+  }
+  return { age, checks };
+}

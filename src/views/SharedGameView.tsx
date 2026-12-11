@@ -16,7 +16,7 @@ import type { StandingView, TableView } from '../shared/megagames';
 import { claimUrl, gamePageUrl, GROUP_SIGNIN, SITE_URL, USE_MOCK } from '../shared/megagames';
 import { errorText, MOCK_SIGNIN_PARAM, PassRefused, savedPlayerName, useShared, useStandingsPolling } from '../state/shared';
 import { useGame, useStore } from '../state/store';
-import { AstPositionField, CitiesField } from './BoardFields';
+import { AstPositionField, CitiesField, EndTurnButton } from './BoardFields';
 
 const astLabel = (m: SharedAstMode) => (m === 'basic' ? 'Basic A.S.T.' : 'Expert A.S.T.');
 
@@ -26,7 +26,9 @@ export function SharedGameView({
   onJoinHandled,
   signIn,
   onSignInHandled,
+  onEndTurn,
 }: {
+  onEndTurn: () => void;
   joinCode: string | null;
   onJoinHandled: () => void;
   signIn: SignInReturn | null;
@@ -54,7 +56,7 @@ export function SharedGameView({
       )}
       {seat ? (
         view ? (
-          <Standings view={view} />
+          <Standings view={view} onEndTurn={onEndTurn} />
         ) : (
           <p className="empty">Loading game {seat.code}…</p>
         )
@@ -67,6 +69,9 @@ export function SharedGameView({
             Share your score with the table. One player creates a game and reads out its code; everyone else joins with it. Each
             phone then shows every nation’s score, rank and A.S.T. era as the game goes on.
           </p>
+          <div className="shared-me">
+            <EndTurnButton onClick={onEndTurn} />
+          </div>
           <div className="shared-actions">
             <button type="button" className="btn btn-primary btn-block" onClick={() => setSheet('create')}>
               Create a shared game
@@ -83,7 +88,7 @@ export function SharedGameView({
   );
 }
 
-function Standings({ view }: { view: TableView }) {
+function Standings({ view, onEndTurn }: { view: TableView; onEndTurn: () => void }) {
   const { game } = useGame();
   const { seat, status, pending, finishing, live, leave, end, remove, forget, sendNow } = useShared();
   const [busy, setBusy] = useState(false);
@@ -123,6 +128,7 @@ function Standings({ view }: { view: TableView }) {
           <AstPositionField />
           <CitiesField />
           <SyncLine status={status} pending={pending} finishing={finishing} live={live} onRetry={sendNow} />
+          <EndTurnButton onClick={onEndTurn} />
         </div>
       )}
 

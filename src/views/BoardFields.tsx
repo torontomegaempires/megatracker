@@ -1,9 +1,12 @@
+import { useState } from 'react';
 import { rulesFor } from '../data';
-import { TOKEN_POOL } from '../engine/game';
+import { MAX_TURN, staleValues, TOKEN_POOL } from '../engine/game';
 import { mapFromStock, potentialCities, tokenCount } from '../engine/selectors';
-import { AST_MAX, AST_START, LATE_IRON_AGE_POSITION, MAX_CITIES } from '../engine/standings';
+import type { SharedAstMode } from '../engine/standings';
+import { AST_MAX, AST_START, checkpointScore, LATE_IRON_AGE_POSITION, MAX_CITIES, nextAgeChecks } from '../engine/standings';
 import { Sheet } from '../components/Sheet';
 import { Segmented, Stepper } from '../components/ui';
+import { useShared } from '../state/shared';
 import { useGame } from '../state/store';
 
 /*
@@ -107,11 +110,13 @@ export function BoardStrip({ onOpen }: { onOpen: () => void }) {
   const { game } = useGame();
   const count = tokenCount(game);
   const unsupported = potentialCities(game).lacking;
+  const stale = staleValues(game);
+  // A value last set on an earlier turn is a reminder to check it, never a problem.
   const cells = [
-    { label: 'Cities', value: game.board.cities, problem: false },
-    { label: 'Population', value: count.map, problem: unsupported },
-    { label: 'Treasury', value: count.treasury, problem: false },
-    { label: 'Stock', value: count.stock, problem: count.over > 0 },
+    { label: 'Cities', value: game.board.cities, problem: false, setOn: stale.cities ? game.setOn.cities : null },
+    { label: 'Population', value: count.map, problem: unsupported, setOn: stale.tokens ? game.setOn.tokens : null },
+    { label: 'Treasury', value: count.treasury, problem: false, setOn: stale.treasury ? game.setOn.treasury : null },
+    { label: 'Stock', value: count.stock, problem: count.over > 0, setOn: null },
   ];
   const problems = [
     unsupported && 'not enough population to support your cities',
@@ -121,15 +126,20 @@ export function BoardStrip({ onOpen }: { onOpen: () => void }) {
     <button
       type="button"
       className="board-strip"
-      aria-label={`Board: ${cells.map((c) => `${c.label} ${c.value}`).join(', ')}${problems.length ? `. Check: ${problems.join('; ')}` : ''}. Change`}
+      aria-label={`Board, turn ${game.turn}: ${cells.map((c) => `${c.label} ${c.value}${c.setOn ? ` (last set turn ${c.setOn})` : ''}`).join(', ')}${problems.length ? `. Check: ${problems.join('; ')}` : ''}. Change`}
       onClick={onOpen}
     >
       {cells.map((c) => (
-        <span key={c.label} className={`board-cell${c.problem ? ' bad' : ''}`}>
+        <span key={c.label} className={`board-cell${c.problem ? ' bad' : ''}${c.setOn ? ' stale' : ''}`}>
           <span className="board-label">{c.label}</span>
           <span className="board-value">
             {c.value}
             {c.problem && <span className="board-flag">!</span>}
+            {c.setOn && (
+              <span className="board-stale" title={`Last set turn ${c.setOn}`}>
+                T{c.setOn}
+              </span>
+            )}
           </span>
         </span>
       ))}
@@ -137,12 +147,36 @@ export function BoardStrip({ onOpen }: { onOpen: () => void }) {
   );
 }
 
-export function BoardSheet({ onClose }: { onClose: () => void }) {
+/** The turn this phone is on, to correct a slip: ending a turn is what normally moves it. */
+export function TurnField() {
+  const { game, dispatch } = useGame();
+  return (
+    <div className="field">
+      <label>
+        Turn
+        <span className="hint">Moves on when you end your turn. Change it to fix a mistake.</span>
+      </label>
+      <Stepper label="turn" editable value={game.turn} min={1} max={MAX_TURN} onChange={(turn) => dispatch({ type: 'setTurn', turn })} />
+    </div>
+  );
+}
+
+export function EndTurnButton({ onClick, primary = false }: { onClick: () => void; primary?: boolean }) {
+  const { game } = useGame();
+  return (
+    <button type="button" className={`btn btn-block${primary ? ' btn-primary' : ''}`} onClick={onClick}>
+      End turn {game.turn}
+    </button>
+  );
+}
+
+export function BoardSheet({ onClose, onEndTurn }: { onClose: () => void; onEndTurn: () => void }) {
   const { game } = useGame();
   const unsupported = potentialCities(game).lacking;
   return (
-    <Sheet title="Your board" onClose={onClose}>
+    <Sheet title="Your board" subtitle={`Turn ${game.turn}`} onClose={onClose} footer={<EndTurnButton primary onClick={onEndTurn} />}>
       <div className="section">
+        <TurnField />
         <CitiesField />
         <PopulationField />
         {unsupported && <p className="bad field-problem">You don't have enough population to support your cities.</p>}
@@ -152,6 +186,87 @@ export function BoardSheet({ onClose }: { onClose: () => void }) {
       <p className="muted" style={{ fontSize: 13 }}>
         Change these whenever they change on the table. Taxes move tokens from stock to treasury, and paying from treasury puts them back.
       </p>
+    </Sheet>
+  );
+}
+
+/**
+ * How the end of turn is scored and which A.S.T. guide checks the next age: the shared game's,
+ * when this phone has a seat in the game it is showing, else this phone's own guide (Basic if off).
+ */
+function useTurnScoring(): { mode: SharedAstMode; others: number[] } {
+  const { game } = useGame();
+  const { seat, view } = useShared();
+  const shared = seat && view?.code === seat.code && view.status === 'active' ? view : null;
+  const mode: SharedAstMode = shared?.astMode ?? (game.view.ast === 'expert' ? 'expert' : 'basic');
+  const others = shared ? shared.standings.filter((r) => r.seat !== seat!.seat).map((r) => r.score.astPosition) : [];
+  return { mode, others };
+}
+
+/**
+ * The end-of-turn checkpoint: check cities, population and treasury, then choose where the
+ * succession marker goes. Nothing here is required; the requirements are shown, not enforced.
+ */
+export function EndTurnSheet({ onClose }: { onClose: () => void }) {
+  const { game, dispatch } = useGame();
+  const { mode, others } = useTurnScoring();
+  const [astPosition, setAstPosition] = useState(() => Math.min(AST_MAX, game.board.astPosition + 1));
+  const next = nextAgeChecks(game, mode);
+  const unsupported = potentialCities(game).lacking;
+  const score = checkpointScore(game, mode, astPosition, others);
+  const confirm = () => {
+    dispatch({ type: 'endTurn', astPosition, score, at: new Date().toISOString() });
+    onClose();
+  };
+  return (
+    <Sheet
+      title={`End turn ${game.turn}`}
+      subtitle="Check your board, then move your succession marker"
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="button" className="btn btn-primary" onClick={confirm}>
+            End turn {game.turn}
+          </button>
+        </>
+      }
+    >
+      <div className="section">
+        <CitiesField />
+        <PopulationField />
+        {unsupported && <p className="bad field-problem">You don't have enough population to support your cities.</p>}
+        <TreasuryField />
+      </div>
+      <div className="section">
+        <h3>A.S.T. alteration</h3>
+        <div className="field">
+          <label>
+            A.S.T. position
+            <span className="hint">Now {game.board.astPosition}. Where does your marker go?</span>
+          </label>
+          <Stepper label="A.S.T. position after this turn" editable value={astPosition} min={AST_START} max={AST_MAX} onChange={setAstPosition} />
+        </div>
+        {next ? (
+          <p className="age-check">
+            <strong>{next.age.name}:</strong>{' '}
+            {next.checks.map((c, i) => (
+              <span key={c.label}>
+                {i > 0 && ', '}
+                {c.label} <span className={c.ok ? 'good' : 'bad'}>{c.ok ? '✓' : '✗'}</span>
+                {!c.ok && <span className="muted"> (you have {c.have})</span>}
+              </span>
+            ))}
+          </p>
+        ) : (
+          <p className="age-check muted">Every age’s requirements are met.</p>
+        )}
+        <p className="muted" style={{ fontSize: 13 }}>
+          {mode === 'expert' ? 'Expert' : 'Basic'} A.S.T. Score after this turn: <span className="num">{score}</span>
+        </p>
+      </div>
     </Sheet>
   );
 }

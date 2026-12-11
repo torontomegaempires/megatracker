@@ -15,7 +15,7 @@ import { SharedGameView } from './SharedGameView';
 import type { SignInReturn } from '../shared/connect';
 import { CalamitiesView, CalamityTray, CitiesView, SpecialsView, TradeView } from './OtherViews';
 import { FeedbackSheet } from './FeedbackSheet';
-import { BoardSheet, BoardStrip } from './BoardFields';
+import { BoardSheet, BoardStrip, EndTurnSheet } from './BoardFields';
 import { AdvanceSheet, CalamitySheet, CreditChoiceSheet, EraSheet, NationSheet, ResolveSheet } from './Sheets';
 
 type Tab = 'advances' | 'cities' | 'trade' | 'calamities' | 'specials' | 'game';
@@ -67,7 +67,7 @@ function EraButton({ onClick }: { onClick: () => void }) {
   );
 }
 
-type Overlay = null | { kind: 'nation' } | { kind: 'era' } | { kind: 'menu' } | { kind: 'about' } | { kind: 'feedback' } | { kind: 'advance'; name: string } | { kind: 'calamity'; name: string } | { kind: 'resolve' } | { kind: 'board' };
+type Overlay = null | { kind: 'nation' } | { kind: 'era' } | { kind: 'menu' } | { kind: 'about' } | { kind: 'feedback' } | { kind: 'advance'; name: string } | { kind: 'calamity'; name: string } | { kind: 'resolve' } | { kind: 'board' } | { kind: 'endTurn' };
 
 export function GameScreen({
   joinCode,
@@ -139,7 +139,7 @@ export function GameScreen({
         {tab === 'cities' && <CitiesView onPurchase={() => setTab('advances')} />}
         {tab === 'trade' && <TradeView focusHand={focusHand} onFocused={clearFocusHand} />}
         {tab === 'calamities' && <CalamitiesView onOpen={(name) => setOverlay({ kind: 'calamity', name })} />}
-        {tab === 'game' && <SharedGameView joinCode={joinCode} onJoinHandled={onJoinHandled} signIn={signIn} onSignInHandled={onSignInHandled} />}
+        {tab === 'game' && <SharedGameView onEndTurn={() => setOverlay({ kind: 'endTurn' })} joinCode={joinCode} onJoinHandled={onJoinHandled} signIn={signIn} onSignInHandled={onSignInHandled} />}
         {tab === 'specials' && <SpecialsView onActivated={(toAdvances) => toAdvances && setTab('advances')} />}
       </main>
 
@@ -164,7 +164,8 @@ export function GameScreen({
         <CalamitySheet name={overlay.name} onClose={close} onOpenAdvance={(name) => setOverlay({ kind: 'advance', name })} />
       )}
       {overlay?.kind === 'resolve' && <ResolveSheet onClose={close} />}
-      {overlay?.kind === 'board' && <BoardSheet onClose={close} />}
+      {overlay?.kind === 'board' && <BoardSheet onClose={close} onEndTurn={() => setOverlay({ kind: 'endTurn' })} />}
+      {overlay?.kind === 'endTurn' && <EndTurnSheet onClose={close} />}
       {overlay?.kind === 'nation' && <NationSheet onClose={close} />}
       {overlay?.kind === 'era' && <EraSheet onClose={close} />}
       {overlay?.kind === 'menu' && (
