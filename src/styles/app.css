@@ -511,6 +511,72 @@ p {
   opacity: 0.92;
 }
 
+/* The board counts: one tap target under the credits, four cells like the toolbar pickers
+   (small label over a condensed numeral). */
+.board-strip {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  width: 100%;
+  min-height: var(--tap);
+  margin-top: 6px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-ui);
+  background: var(--card);
+  color: var(--ink);
+  font-family: var(--font-card);
+  text-align: left;
+}
+
+.board-strip:hover {
+  background: var(--card-2);
+}
+
+.board-cell {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 4px 10px;
+}
+
+.board-cell + .board-cell {
+  border-left: 1px solid var(--line);
+}
+
+.board-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1;
+  text-transform: uppercase;
+  color: var(--ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.board-value {
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.board-cell.bad .board-value {
+  color: var(--bad);
+}
+
+.board-flag {
+  margin-left: 3px;
+}
+
+.field-problem {
+  margin: 4px 0 0;
+  font-size: 13px;
+}
+
 .ast {
   margin-top: 8px;
   font-size: 13px;

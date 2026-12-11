@@ -4,7 +4,7 @@ import { choiceReady, choiceTap } from './credits';
 import type { GameState } from './game';
 import { heritageOffer, loadBuildings, loadFunding, loadHeritage, loadGoal, loadView, newGame, PLAYER_COUNTS, playerCountLabel, reducer, zeroCredits } from './game';
 import { handLimit, reviewSpend, suggestSpend } from './spend';
-import { astStatus, bestSubstitution, buildingPoints, cost, costSummary, funds, fundsBreakdown, goalProgress, potentialCities, specialAbilities, tradeCardCost, victoryPoints, visibleAdvances, worsenedCalamities } from './selectors';
+import { astStatus, bestSubstitution, buildingPoints, cost, costSummary, funds, fundsBreakdown, goalProgress, mapFromStock, potentialCities, tokenCount, specialAbilities, tradeCardCost, victoryPoints, visibleAdvances, worsenedCalamities } from './selectors';
 
 const adv = (s: GameState, n: string) => rulesFor(s.block).byName.get(n)!;
 const consider = (s: GameState, ...names: string[]) => names.reduce((g, name) => reducer(g, { type: 'toggleConsider', name }), s);
@@ -260,6 +260,31 @@ describe('guides', () => {
   it('personalises the Primal Philosophy special', () => {
     const g = { ...newGame('fareast', 0), owned: ['Primal Philosophy'] };
     expect(specialAbilities(g)[0].text).toContain('number of Advances (1)');
+  });
+});
+
+describe('token pool', () => {
+  const board = (tokens: number, treasury: number) => {
+    const g = newGame('west', 5);
+    return { ...g, board: { ...g.board, tokens }, funding: { ...g.funding, treasury } };
+  };
+
+  it('puts the tokens not on the map or in treasury in stock', () => {
+    expect(tokenCount(board(30, 8))).toEqual({ map: 30, treasury: 8, stock: 17, over: 0 });
+  });
+
+  it('flags a map and treasury that add up to more than 55', () => {
+    expect(tokenCount(board(50, 9))).toEqual({ map: 50, treasury: 9, stock: 0, over: 4 });
+  });
+
+  it('works out the map from a count of stock, leaving the treasury out', () => {
+    expect(mapFromStock(board(1, 8), 17)).toBe(30);
+    expect(mapFromStock(board(1, 50), 17)).toBe(0);
+  });
+
+  it('keeps the map when treasury changes, so taxes come out of stock', () => {
+    const g = reducer(board(30, 8), { type: 'setTreasury', treasury: 16 });
+    expect(tokenCount(g)).toEqual({ map: 30, treasury: 16, stock: 9, over: 0 });
   });
 });
 

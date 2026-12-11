@@ -4,10 +4,10 @@ import { BLOCKS, buildingById, buildingsIn, nationByName, nationsByAst, sameGame
 import type { GameState } from '../engine/game';
 import { newGame, playerCountLabel } from '../engine/game';
 import type { SharedAstMode } from '../engine/standings';
-import { AST_MAX, AST_START, LATE_IRON_AGE_POSITION, MAX_CITIES, snapshotOf } from '../engine/standings';
+import { snapshotOf } from '../engine/standings';
 import { Icon } from '../components/Icon';
 import { Sheet } from '../components/Sheet';
-import { NationList, NationSwatch, Segmented, Stepper } from '../components/ui';
+import { NationList, NationSwatch, Segmented } from '../components/ui';
 import { CODE_LENGTH, CONNECT_FRAGMENT, CONNECT_QUERY, GAME_NAME_MAX, NAME_MAX, normalizeCode } from '@torontomegaempires/megagames-client';
 import type { CreateDraft, GroupPass, NewGameSetup, SignInReturn } from '../shared/connect';
 import { prepareSignIn, signInErrorText } from '../shared/connect';
@@ -16,6 +16,7 @@ import type { StandingView, TableView } from '../shared/megagames';
 import { claimUrl, gamePageUrl, GROUP_SIGNIN, SITE_URL, USE_MOCK } from '../shared/megagames';
 import { errorText, MOCK_SIGNIN_PARAM, PassRefused, savedPlayerName, useShared, useStandingsPolling } from '../state/shared';
 import { useGame, useStore } from '../state/store';
+import { AstPositionField, CitiesField } from './BoardFields';
 
 const astLabel = (m: SharedAstMode) => (m === 'basic' ? 'Basic A.S.T.' : 'Expert A.S.T.');
 
@@ -83,7 +84,7 @@ export function SharedGameView({
 }
 
 function Standings({ view }: { view: TableView }) {
-  const { game, dispatch } = useGame();
+  const { game } = useGame();
   const { seat, status, pending, finishing, live, leave, end, remove, forget, sendNow } = useShared();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -119,24 +120,8 @@ function Standings({ view }: { view: TableView }) {
 
       {!ended && (
         <div className="panel shared-me">
-          <div className="field">
-            <label htmlFor="ast-position">
-              A.S.T. position
-              <span className="hint">Your succession marker’s space: 1 at the start, {LATE_IRON_AGE_POSITION} for the Late Iron Age.</span>
-            </label>
-            <Stepper
-              label="A.S.T. position"
-              editable
-              value={game.board.astPosition}
-              min={AST_START}
-              max={AST_MAX}
-              onChange={(astPosition) => dispatch({ type: 'setBoard', board: { astPosition } })}
-            />
-          </div>
-          <div className="field">
-            <label>Cities on the map</label>
-            <Stepper label="cities" value={game.board.cities} min={0} max={MAX_CITIES} onChange={(cities) => dispatch({ type: 'setBoard', board: { cities } })} />
-          </div>
+          <AstPositionField />
+          <CitiesField />
           <SyncLine status={status} pending={pending} finishing={finishing} live={live} onRetry={sendNow} />
         </div>
       )}
