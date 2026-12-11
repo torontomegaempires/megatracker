@@ -6,7 +6,8 @@ import { BLOCKS, RULES } from '../data';
 import type { SeatSnapshot } from '../engine/standings';
 import { standings } from '../engine/standings';
 import type { SeatSetup } from './megagames';
-import { advanceSlug, blockOfEdition, claimUrl, EDITION, gamePageUrl, playerCountOf, seatCap, seatUpdate, toTableView, totalWith } from './megagames';
+import { advanceSlug, blockOfEdition, claimUrl, EDITION, gamePageUrl, playerCountOf, progressOf, seatCap, seatUpdate, toTableView, totalWith } from './megagames';
+import { newGame, reducer } from '../engine/game';
 
 const snap = (over: Partial<SeatSnapshot> = {}): SeatSnapshot => ({ owned: [], cities: 0, astPosition: 1, buildings: null, ...over });
 const west: SeatSetup = { block: 'west', astMode: 'expert', playerCount: 7 };
@@ -124,5 +125,49 @@ describe('Mega Games mapping', () => {
 
     const joined = await api.joinGame(made.game.code, { name: 'Bo', nation: 'Egypt', ...seatUpdate(west, snap({ astPosition: 16 }), 75) });
     expect(totalWith(joined.game, made.seat!, west, me)).toBe(75);
+  });
+});
+
+describe('turns sent to Mega Games', () => {
+  const board = (tokens: number, treasury: number) => {
+    const g = newGame('west', 5);
+    return { ...g, board: { ...g.board, tokens, cities: 3 }, funding: { ...g.funding, treasury } };
+  };
+  const endTurn = (g: ReturnType<typeof board>, at: string, astPosition = g.board.astPosition + 1) =>
+    reducer(g, { type: 'endTurn', astPosition, score: 20, at });
+
+  it('sends population, treasury and turn, and no checkpoint before a turn has ended', () => {
+    const p = progressOf(board(30, 8));
+    expect(p).toEqual({ population: 30, treasury: 8, turn: 1, checkpoint: null });
+    expect(seatUpdate(west, snap(), 0, p)).toMatchObject({ population: 30, treasury: 8, turn: 1 });
+    expect(seatUpdate(west, snap(), 0, p)).not.toHaveProperty('checkpoint');
+    expect(seatUpdate(west, snap(), 0)).not.toHaveProperty('turn');
+  });
+
+  it('sends the checkpoint recorded last, without its time', () => {
+    let g = endTurn(board(30, 8), '2026-12-11T20:00:00Z');
+    g = endTurn(g, '2026-12-11T20:30:00Z');
+    expect(progressOf(g)).toMatchObject({ turn: 3, checkpoint: { turn: 2, phase: 'ast', cities: 3, population: 30, treasury: 8, astPos: 3, score: 20 } });
+    expect(progressOf(g).checkpoint).not.toHaveProperty('at');
+    // Going back to fix turn 1 makes its new checkpoint the latest.
+    g = endTurn(reducer(g, { type: 'setTurn', turn: 1 }), '2026-12-11T21:00:00Z', 2);
+    expect(progressOf(g).checkpoint).toMatchObject({ turn: 1, astPos: 2 });
+  });
+
+  it('keeps numbers inside the ranges Mega Games takes', () => {
+    expect(progressOf(board(30, 400))).toMatchObject({ treasury: 55 });
+  });
+
+  it('records the checkpoint and the seat’s turn on Mega Games', async () => {
+    const mock = createMockLiveApi();
+    const api = createLiveClient({ baseUrl: 'http://mock.test', fetch: mock.fetch });
+    const made = await api.createGame({ edition: EDITION.west, seat: { name: 'Ann', nation: 'Rome', ...seatUpdate(west, snap(), 0, progressOf(board(30, 8))) } });
+    const g = endTurn(board(30, 8), '2026-12-11T20:00:00Z');
+    const saved = await api.updateSeat(made.game.code, made.seat!, made.seatToken!, seatUpdate(west, snap(), 20, progressOf(g)));
+    expect(mock.checkpoints(made.game.code, made.seat!)).toEqual([{ turn: 1, phase: 'ast', cities: 3, population: 30, treasury: 8, astPos: 2, score: 20 }]);
+    const v = toTableView(saved)!;
+    expect(v.standings[0].turn).toBe(2);
+    // This phone's own row shows its turn before the server has it.
+    expect(toTableView(saved, { seat: made.seat!, snapshot: snap(), turn: 3 })!.standings[0].turn).toBe(3);
   });
 });

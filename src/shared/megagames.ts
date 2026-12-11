@@ -1,10 +1,11 @@
 // Megatracker's side of the Mega Games live-game API: which server to use (or the in-memory mock),
 // and how a Megatracker game maps onto the API's games and seats.
-import type { LiveClient, LiveGame, SeatUpdateRequest } from '@torontomegaempires/megagames-client';
-import { createLiveClient } from '@torontomegaempires/megagames-client';
+import type { LiveClient, LiveGame, SeatUpdateRequest, TurnCheckpoint as SentCheckpoint } from '@torontomegaempires/megagames-client';
+import { CHECKPOINT_PHASES, createLiveClient, POPULATION_RANGE, TREASURY_RANGE, TURN_RANGE } from '@torontomegaempires/megagames-client';
 import type { MockLiveApi } from '@torontomegaempires/megagames-client/mock';
 import type { BlockId } from '../data';
 import { BLOCKS, rulesFor } from '../data';
+import type { GameState } from '../engine/game';
 import type { SeatScore, SeatSnapshot, SharedAstMode } from '../engine/standings';
 import { cleanSnapshot, standings } from '../engine/standings';
 import { FeedbackQueue } from './feedback';
@@ -128,11 +129,46 @@ export interface SeatSetup {
   playerCount: number;
 }
 
+/** The board and turn a seat sends Mega Games, with the checkpoint this phone recorded last. */
+export interface SeatProgress {
+  population: number;
+  treasury: number;
+  turn: number;
+  checkpoint: SentCheckpoint | null;
+}
+
+const within = (n: number, [min, max]: readonly [number, number]) => Math.max(min, Math.min(max, Math.round(n)));
+
+/**
+ * What this phone sends about its board and turns. Numbers are kept in Mega Games' ranges, since
+ * one out of range would get the whole save refused. The checkpoint is the one recorded most
+ * recently (a turn ended again replaces its earlier one), without the time it was recorded.
+ */
+export function progressOf(state: Pick<GameState, 'board' | 'funding' | 'turn' | 'turns'>): SeatProgress {
+  const latest = state.turns.reduce<GameState['turns'][number] | null>((a, c) => (!a || c.at >= a.at ? c : a), null);
+  const phase = latest && (CHECKPOINT_PHASES as readonly string[]).includes(latest.phase) ? latest : null;
+  return {
+    population: within(state.board.tokens, POPULATION_RANGE),
+    treasury: within(state.funding.treasury, TREASURY_RANGE),
+    turn: within(state.turn, TURN_RANGE),
+    checkpoint: phase && {
+      turn: within(phase.turn, TURN_RANGE),
+      phase: phase.phase,
+      cities: phase.cities,
+      population: within(phase.population, POPULATION_RANGE),
+      treasury: within(phase.treasury, TREASURY_RANGE),
+      astPos: phase.astPos,
+      score: phase.score,
+    },
+  };
+}
+
 /**
  * A seat's save: the snapshot for other phones, plus the score, cities, A.S.T. position and
- * Advances Mega Games records. `total` is the score the standings give this seat.
+ * Advances Mega Games records, and with `progress` the population, treasury, turn and last
+ * checkpoint. `total` is the score the standings give this seat.
  */
-export function seatUpdate(setup: SeatSetup, snapshot: SeatSnapshot, total: number): SeatUpdateRequest {
+export function seatUpdate(setup: SeatSetup, snapshot: SeatSnapshot, total: number, progress?: SeatProgress): SeatUpdateRequest {
   const state: SeatState = { app: 'megatracker', v: 1, snapshot, astMode: setup.astMode, playerCount: setup.playerCount };
   if (BLOCKS[setup.block].partOf) state.block = setup.block;
   const update: SeatUpdateRequest = {
@@ -142,6 +178,12 @@ export function seatUpdate(setup: SeatSetup, snapshot: SeatSnapshot, total: numb
     astPos: snapshot.astPosition,
   };
   if (ADVANCE_EDITIONS.has(setup.block)) update.advances = snapshot.owned.map((name) => ({ advance: advanceSlug(name) }));
+  if (progress) {
+    update.population = progress.population;
+    update.treasury = progress.treasury;
+    update.turn = progress.turn;
+    if (progress.checkpoint) update.checkpoint = progress.checkpoint;
+  }
   return update;
 }
 
@@ -155,6 +197,8 @@ export interface StandingView {
   rank: number;
   score: SeatScore;
   updatedAt: string;
+  /** The turn the seat's phone is on, or null when it hasn't said (an older phone or Mega Games). */
+  turn: number | null;
 }
 
 /** A game as the Game tab shows it: Mega Games' game, scored with Megatracker's rules. */
@@ -189,7 +233,7 @@ function snapshotOfSeat(block: BlockId, seat: LiveGame['seats'][number]): SeatSn
 }
 
 /** Scores a game from Mega Games, or null when it is for an edition Megatracker doesn't track. */
-export function toTableView(game: LiveGame, replace?: { seat: number; snapshot: SeatSnapshot }): TableView | null {
+export function toTableView(game: LiveGame, replace?: { seat: number; snapshot: SeatSnapshot; turn?: number }): TableView | null {
   const edition = blockOfEdition(game.edition.slug);
   if (!edition) return null;
   const hostState = seatStateOf(game.seats.find((s) => s.host)?.state);
@@ -226,7 +270,8 @@ export function toTableView(game: LiveGame, replace?: { seat: number; snapshot: 
     asOf: game.asOf,
     standings: rows.map((r) => {
       const s = bySeat.get(r.id)!;
-      return { seat: s.seat, name: s.name, nation: s.nation, host: s.host, rank: r.rank, score: r.score, updatedAt: s.updatedAt };
+      const turn = replace?.seat === s.seat && replace.turn !== undefined ? replace.turn : typeof s.turn === 'number' ? s.turn : null;
+      return { seat: s.seat, name: s.name, nation: s.nation, host: s.host, rank: r.rank, score: r.score, updatedAt: s.updatedAt, turn };
     }),
   };
 }

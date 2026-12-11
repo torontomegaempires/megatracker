@@ -259,4 +259,54 @@ describe('offline queue', () => {
     expect(out.kind === 'waiting' && out.error.retryAfter).toBe(20);
     expect(box.pending(seat)).toBe(1);
   });
+
+  describe('turn checkpoints', () => {
+    const cp = (turn: number, score = 10) => ({ turn, phase: 'ast' as const, cities: 2, population: 20, treasury: 5, astPos: turn + 1, score });
+    const withCp = (cities: number, turn: number, score?: number): SeatUpdateRequest => ({ ...update(cities), checkpoint: cp(turn, score) });
+
+    it('sends a checkpoint once, not again with every later save', async () => {
+      const { player } = await startGame(t.client);
+      const box = new Outbox(t.client, storage);
+      box.start(player, update(0));
+      expect(box.saveSeat(player, withCp(1, 1))).toBe(true);
+      await box.flush(player);
+      // The same checkpoint with nothing else changed is not a new save.
+      expect(box.saveSeat(player, withCp(1, 1))).toBe(false);
+      expect(box.saveSeat(player, withCp(2, 1))).toBe(true);
+      const waiting = JSON.parse(storage.data.get('megatracker:outbox')!).ops[0].body;
+      expect(waiting).not.toHaveProperty('checkpoint');
+      await box.flush(player);
+      expect(t.mock.checkpoints(player.code, player.seat)).toEqual([cp(1)]);
+    });
+
+    it('keeps a waiting checkpoint when a later save replaces its save', async () => {
+      const { player } = await startGame(t.client);
+      const box = new Outbox(t.client, storage);
+      box.start(player, update(0));
+      t.net.offline = true;
+      box.saveSeat(player, withCp(1, 1));
+      box.saveSeat(player, withCp(2, 1));
+      expect(box.pending(player)).toBe(1);
+      t.net.offline = false;
+      await box.flush(player);
+      expect(t.mock.checkpoints(player.code, player.seat)).toEqual([cp(1)]);
+      expect(seatIn((await t.client.getGame(player.code)), player.seat).cities).toBe(2);
+    });
+
+    it('sends every turn ended without signal, and a corrected one in place of the first', async () => {
+      const { player } = await startGame(t.client);
+      const box = new Outbox(t.client, storage);
+      box.start(player, update(0));
+      t.net.offline = true;
+      box.saveSeat(player, withCp(1, 1));
+      box.saveSeat(player, withCp(2, 2));
+      // Fixing turn 2 before it went out replaces it rather than queuing both.
+      box.saveSeat(player, withCp(2, 2, 30));
+      expect(box.pending(player)).toBe(2);
+      t.net.offline = false;
+      const reloaded = new Outbox(t.client, storage);
+      await reloaded.flush(player);
+      expect(t.mock.checkpoints(player.code, player.seat)).toEqual([cp(1), cp(2, 30)]);
+    });
+  });
 });
