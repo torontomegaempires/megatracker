@@ -3,7 +3,7 @@ import type { BlockId } from '../data';
 import { rulesFor } from '../data';
 import type { GameState } from './game';
 import { loadTurns, newGame, reducer } from './game';
-import { movementOrder, taxDue, taxRates } from './sequence';
+import { MOVE_LAST_ADVANCES, movementOrder, movesLast, taxDue, taxRates } from './sequence';
 
 const game = (block: BlockId, { cities = 4, tokens = 30, treasury = 0, owned = [] as string[] } = {}): GameState => {
   const g = newGame(block, 5);
@@ -99,12 +99,25 @@ describe('census', () => {
 });
 
 describe('movement order', () => {
-  const seat = (nation: string, census: number | null) => ({ id: nation, nation, census });
+  const seat = (nation: string, census: number | null, movesLast = false) => ({ id: nation, nation, census, movesLast });
 
   it('moves the smallest census first, ties to the nation earlier on the A.S.T.', () => {
     // Minoa is 1st on the A.S.T., Egypt 17th.
     const { order, uncounted } = movementOrder([seat('Rome', 31), seat('Egypt', 12), seat('Minoa', 12), seat('Babylon', null)]);
     expect(order.map((s) => s.nation)).toEqual(['Minoa', 'Egypt', 'Rome']);
     expect(uncounted.map((s) => s.nation)).toEqual(['Babylon']);
+  });
+
+  it('moves holders of Military or Military Strategy after everyone without, whatever their census', () => {
+    const { order } = movementOrder([seat('Rome', 40), seat('Minoa', 5, true), seat('Egypt', 3, true), seat('Hellas', 20)]);
+    expect(order.map((s) => s.nation)).toEqual(['Hellas', 'Rome', 'Egypt', 'Minoa']);
+  });
+
+  it('knows Military in The West and Military Strategy in The Far East', () => {
+    expect(rulesFor('west').byName.has('Military')).toBe(true);
+    expect(rulesFor('fareast').byName.has('Military Strategy')).toBe(true);
+    expect(MOVE_LAST_ADVANCES).toEqual(['Military', 'Military Strategy']);
+    expect(movesLast(['Military Strategy'])).toBe(true);
+    expect(movesLast(['Diplomacy'])).toBe(false);
   });
 });

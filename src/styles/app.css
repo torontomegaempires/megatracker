@@ -2597,6 +2597,17 @@ a.btn {
   font-weight: 700;
 }
 
+.movement-last {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--card-3);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+
 .movement-waiting {
   margin: 6px 0 0;
   font-size: 13px;

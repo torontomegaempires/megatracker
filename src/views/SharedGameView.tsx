@@ -275,8 +275,9 @@ function SyncLine({
 }
 
 /**
- * The order of movement from the latest census any phone has taken: smallest first. Seats that
- * haven't counted for that turn are listed apart, as their place isn't known yet.
+ * The order of movement from the latest census any phone has taken: smallest first, holders of
+ * Military or Military Strategy after everyone else. Seats that haven't counted for that turn are
+ * listed apart, as their place isn't known yet.
  */
 function MovementOrder({ standings }: { standings: StandingView[] }) {
   const censusTurn = Math.max(0, ...standings.map((s) => s.census?.turn ?? 0));
@@ -295,6 +296,7 @@ function MovementOrder({ standings }: { standings: StandingView[] }) {
             <span className="num movement-census" aria-label={`census ${s.census}`}>
               {s.census}
             </span>
+            {s.movesLast && <span className="movement-last">Military</span>}
           </li>
         ))}
       </ol>

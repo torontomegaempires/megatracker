@@ -62,18 +62,31 @@ export interface CensusEntry {
   nation: string;
   /** Tokens on the map at this turn's census, or null when the seat hasn't counted yet. */
   census: number | null;
+  /** Holds Military (West/East) or Military Strategy (Far East): moves after everyone without. */
+  movesLast: boolean;
+}
+
+/** Advances whose holders move after every player without one: Military, and The Far East's Military Strategy. */
+export const MOVE_LAST_ADVANCES = ['Military', 'Military Strategy'] as const;
+
+/** Whether a player with these Advances moves after those without Military or Military Strategy. */
+export function movesLast(owned: readonly string[]): boolean {
+  return MOVE_LAST_ADVANCES.some((n) => owned.includes(n));
 }
 
 /** A nation's place on the A.S.T., for settling ties; unknown nations go last. */
 const astRank = (nation: string) => nationByName(nation)?.ast ?? Number.MAX_SAFE_INTEGER;
 
 /**
- * The order of movement: the smallest census moves first. Ties go to the nation earlier on the
- * A.S.T. Seats that haven't counted this turn are kept apart, in A.S.T. order.
+ * The order of movement: players holding Military or Military Strategy move after everyone
+ * without; within each group the smallest census moves first, and ties go to the nation earlier
+ * on the A.S.T. Seats that haven't counted this turn are kept apart, in A.S.T. order.
  */
 export function movementOrder<T extends CensusEntry>(entries: T[]): { order: T[]; uncounted: T[] } {
   const byAst = (a: T, b: T) => astRank(a.nation) - astRank(b.nation) || a.nation.localeCompare(b.nation);
-  const order = entries.filter((e) => e.census !== null).sort((a, b) => a.census! - b.census! || byAst(a, b));
+  const order = entries
+    .filter((e) => e.census !== null)
+    .sort((a, b) => Number(a.movesLast) - Number(b.movesLast) || a.census! - b.census! || byAst(a, b));
   const uncounted = entries.filter((e) => e.census === null).sort(byAst);
   return { order, uncounted };
 }
