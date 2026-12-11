@@ -15,6 +15,7 @@ import { SharedGameView } from './SharedGameView';
 import type { SignInReturn } from '../shared/connect';
 import { CalamitiesView, CalamityTray, CitiesView, SpecialsView, TradeView } from './OtherViews';
 import { FeedbackSheet } from './FeedbackSheet';
+import { BoardSheet, BoardStrip } from './BoardFields';
 import { AdvanceSheet, CalamitySheet, CreditChoiceSheet, EraSheet, NationSheet, ResolveSheet } from './Sheets';
 
 type Tab = 'advances' | 'cities' | 'trade' | 'calamities' | 'specials' | 'game';
@@ -66,7 +67,7 @@ function EraButton({ onClick }: { onClick: () => void }) {
   );
 }
 
-type Overlay = null | { kind: 'nation' } | { kind: 'era' } | { kind: 'menu' } | { kind: 'about' } | { kind: 'feedback' } | { kind: 'advance'; name: string } | { kind: 'calamity'; name: string } | { kind: 'resolve' };
+type Overlay = null | { kind: 'nation' } | { kind: 'era' } | { kind: 'menu' } | { kind: 'about' } | { kind: 'feedback' } | { kind: 'advance'; name: string } | { kind: 'calamity'; name: string } | { kind: 'resolve' } | { kind: 'board' };
 
 export function GameScreen({
   joinCode,
@@ -121,6 +122,7 @@ export function GameScreen({
             </div>
           ))}
         </div>
+        <BoardStrip onOpen={() => setOverlay({ kind: 'board' })} />
         <AstBar />
       </header>
 
@@ -162,6 +164,7 @@ export function GameScreen({
         <CalamitySheet name={overlay.name} onClose={close} onOpenAdvance={(name) => setOverlay({ kind: 'advance', name })} />
       )}
       {overlay?.kind === 'resolve' && <ResolveSheet onClose={close} />}
+      {overlay?.kind === 'board' && <BoardSheet onClose={close} />}
       {overlay?.kind === 'nation' && <NationSheet onClose={close} />}
       {overlay?.kind === 'era' && <EraSheet onClose={close} />}
       {overlay?.kind === 'menu' && (

@@ -20,6 +20,8 @@ calculations — with a new interface. Group-specific enhancements will be added
   (Monument, Written Record, The Four Arts, Literature, Paper Money, Movable Type Printing)
   and free picks (Anatomy, Primal Philosophy) are walked through step by step.
 - **Funds** — the commodity cards in your hand (value × cards² per commodity) and treasury (doubled with Mining / Treasure Voyages), minus any sets kept for next turn.
+- **Board** — your cities, population on the map, treasury and stock (the rest of your 55
+  tokens) under the credits on every tab; tap to change them or your A.S.T. position.
 - **Cities** — how many cities you can build and support from your tokens. With the Special
   Buildings expansion on (West/East), also your special building and the ones you control.
 - **Trade** — which trade card stacks you can buy extra cards from and for how many tokens, then

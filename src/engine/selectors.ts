@@ -1,6 +1,7 @@
 import type { Advance, Calamity, Commodity, RuleData, TradePower } from '../data';
 import { buildingById, buildingCost, SPECIAL_BUILDING_VP, commoditiesFor, commodityById, rulesFor, setValue } from '../data';
 import type { AstMode, BuildingsState, FilterId, FreePick, GameState, SortId } from './game';
+import { TOKEN_POOL } from './game';
 
 /** Whether this game uses the Special Buildings expansion. */
 export function buildingsOn(state: GameState): boolean {
@@ -557,6 +558,30 @@ export function potentialCities(state: GameState): CityEstimate {
     available -= cityCost;
   }
   return { lacking: false, build, spare: available };
+}
+
+/**
+ * Where your 55 population tokens are: on the map, in your treasury, and the rest in stock. Cities
+ * are their own pieces, so building one sends its tokens back to stock. `over` is how many more
+ * tokens the map and treasury add up to than you have, when the counts entered can't both be right.
+ */
+export interface TokenCount {
+  map: number;
+  treasury: number;
+  stock: number;
+  over: number;
+}
+
+export function tokenCount(state: GameState): TokenCount {
+  const map = state.board.tokens;
+  const treasury = state.funding.treasury;
+  const left = TOKEN_POOL - map - treasury;
+  return { map, treasury, stock: Math.max(0, left), over: Math.max(0, -left) };
+}
+
+/** Tokens on the map from a count of your stock: whatever isn't in stock or in your treasury. */
+export function mapFromStock(state: GameState, stock: number): number {
+  return Math.max(0, TOKEN_POOL - stock - state.funding.treasury);
 }
 
 /** Advances that change the city calculation, for showing what was taken into account. */

@@ -10,6 +10,14 @@ The live version shows in the app (Menu, and About) and at `/version.json` on th
 
 ## [Unreleased]
 
+### Added
+
+- Your cities, population, treasury and stock now show under the credits on every tab. Tap them to change any of them, or your A.S.T. position, from one place. The stock is whatever of your 55 tokens isn't on the map or in your treasury, and it turns red if the counts add up to more than 55. Population turns red when it can't support your cities.
+
+### Changed
+
+- Counting population "In stock" (it was "In reserve") now leaves your treasury out, so the map count stays right when you hold treasury.
+
 ## [0.15.0] - 2026-12-07
 
 ### Added

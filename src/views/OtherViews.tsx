@@ -5,57 +5,16 @@ import { buildingById, commoditiesFor, commodityById, rulesFor, setValue } from 
 import { resolveOrder } from '../engine/calamities';
 import { buildingsOn, calamityDescription, cityModifiers, fundsBreakdown, ownedTradePowers, potentialCities, specialAbilities, tradeCardCost, visibleCalamities } from '../engine/selectors';
 import { Icon } from '../components/Icon';
-import { RulesText, Segmented, Stepper } from '../components/ui';
-import { TOKEN_POOL } from '../engine/game';
+import { RulesText, Stepper } from '../components/ui';
 import { useGame } from '../state/store';
+import { CitiesField, PopulationField, TreasuryField } from './BoardFields';
 import { BuildingsView, confirmSacrifice } from './BuildingsView';
 
 function BoardInputs() {
-  const { game, dispatch } = useGame();
   return (
     <div className="panel">
-      <div className="field">
-        <label>Cities on the map</label>
-        <Stepper label="cities" value={game.board.cities} min={0} max={9} onChange={(cities) => dispatch({ type: 'setBoard', board: { cities } })} />
-      </div>
-      <TokenInput />
-    </div>
-  );
-}
-
-/** Population tokens, entered either as the count on the map or as what's left in reserve. */
-function TokenInput() {
-  const { game, dispatch } = useGame();
-  const { tokens, tokensAsReserve: reserve } = game.board;
-  const shown = reserve ? TOKEN_POOL - tokens : tokens;
-  const other = TOKEN_POOL - tokens;
-  return (
-    <div className="field stack">
-      <label>
-        Population tokens
-        <span className="hint num">
-          {reserve ? `${tokens} on the map` : `${other} in reserve`} of {TOKEN_POOL}
-        </span>
-      </label>
-      <div className="token-entry">
-        <Segmented
-          label="Count tokens"
-          value={reserve ? 'reserve' : 'map'}
-          options={[
-            { value: 'map', label: 'On map' },
-            { value: 'reserve', label: 'In reserve' },
-          ]}
-          onChange={(m) => dispatch({ type: 'setBoard', board: { tokensAsReserve: m === 'reserve' } })}
-        />
-        <Stepper
-          editable
-          label={reserve ? 'tokens in reserve' : 'tokens on the map'}
-          value={shown}
-          min={0}
-          max={TOKEN_POOL}
-          onChange={(n) => dispatch({ type: 'setBoard', board: { tokens: reserve ? TOKEN_POOL - n : n } })}
-        />
-      </div>
+      <CitiesField />
+      <PopulationField />
     </div>
   );
 }
@@ -216,25 +175,9 @@ function wildcardSources({ sacrificed, heritage, used }: { sacrificed: number; h
 }
 
 function TreasuryInput() {
-  const { game, dispatch } = useGame();
-  const doubler = rulesFor(game.block).treasuryDoubler;
-  const doubled = game.owned.includes(doubler);
   return (
     <div className="panel">
-      <div className="field">
-        <label>
-          Treasury
-          <span className="hint">{doubled ? `Counts double for Advances (${doubler})` : 'Tokens in your treasury'}</span>
-        </label>
-        <Stepper
-          editable
-          label="treasury tokens"
-          value={game.funding.treasury}
-          min={0}
-          max={TOKEN_POOL}
-          onChange={(treasury) => dispatch({ type: 'setTreasury', treasury })}
-        />
-      </div>
+      <TreasuryField />
     </div>
   );
 }
