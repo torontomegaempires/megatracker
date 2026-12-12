@@ -137,26 +137,31 @@ export function ageOfSpace(mode: SharedAstMode, track: AstTrack, space: number):
 export interface AstMove {
   from: number;
   to: number;
+  /** Moves forward one space. */
   moves: boolean;
+  /** Expert A.S.T. with no cities on the map: the marker goes back one space (not below the first). */
+  noCities: boolean;
   /** The age of the next space, and its requirements as checked; null at the end of the track. */
   next: { space: number; age: AstAge; checks: AgeCheck[] } | null;
 }
 
 /**
  * The A.S.T. alteration: the succession marker moves one space when the player meets the
- * requirements of the age that space is in, and otherwise stays.
+ * requirements of the age that space is in, and otherwise stays. Under the Expert A.S.T. a
+ * player with no cities goes back one space instead.
  */
 export function astMove(state: GameState, mode: SharedAstMode, nation: string | null | undefined): AstMove {
   const track = astTrack(mode, nation);
   const from = Math.max(AST_START, state.board.astPosition);
-  if (from >= track.last) return { from, to: from, moves: false, next: null };
+  if (mode === 'expert' && state.board.cities === 0) return { from, to: Math.max(AST_START, from - 1), moves: false, noCities: true, next: null };
+  if (from >= track.last) return { from, to: from, moves: false, noCities: false, next: null };
   const space = from + 1;
   const age = ageOfSpace(mode, track, space);
   const rules = rulesFor(state.block);
   const advances = state.owned.map((n) => rules.byName.get(n)).filter((a): a is Advance => !!a);
   const ages = AST[mode];
   const moves = ages.indexOf(qualifiedAge(mode, advances, state.board.cities)) >= ages.indexOf(age);
-  return { from, to: moves ? space : from, moves, next: { space, age, checks: ageChecks(age, advances, state.board.cities) } };
+  return { from, to: moves ? space : from, moves, noCities: false, next: { space, age, checks: ageChecks(age, advances, state.board.cities) } };
 }
 
 export interface SeatScore {

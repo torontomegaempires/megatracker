@@ -132,14 +132,21 @@ describe('A.S.T. alteration', () => {
     expect(astMove(at(5, 2), 'expert', 'Rome')).toMatchObject({ from: 5, to: 5, moves: false, next: { space: 6 } });
     expect(astMove(at(5, 2), 'expert', 'Rome').next!.age.abbr).toBe('EBA');
     expect(astMove(at(5, 3), 'expert', 'Rome')).toMatchObject({ to: 6, moves: true });
-    expect(astMove(at(5, 0), 'expert', 'Minoa')).toMatchObject({ to: 6, moves: true });
+    expect(astMove(at(5, 1), 'expert', 'Minoa')).toMatchObject({ to: 6, moves: true });
     // Basic: space 9 is still the Early Bronze Age for Celt (2 cities) but the Middle for Rome.
     expect(astMove(at(8, 2), 'basic', 'Celt')).toMatchObject({ to: 9, moves: true });
     expect(astMove(at(8, 2), 'basic', 'Rome')).toMatchObject({ to: 8, moves: false });
   });
 
+  it('goes back one space under the Expert A.S.T. with no cities, but not before the first', () => {
+    expect(astMove(at(5, 0), 'expert', 'Rome')).toEqual({ from: 5, to: 4, moves: false, noCities: true, next: null });
+    expect(astMove(at(1, 0), 'expert', 'Rome')).toMatchObject({ to: 1, noCities: true });
+    // Not under the Basic A.S.T.: the Stone Age needs nothing.
+    expect(astMove(at(4, 0), 'basic', 'Rome')).toMatchObject({ to: 5, moves: true, noCities: false });
+  });
+
   it('stays at the end of the track', () => {
-    expect(astMove(at(17, 9), 'expert', 'Rome')).toEqual({ from: 17, to: 17, moves: false, next: null });
+    expect(astMove(at(17, 9), 'expert', 'Rome')).toEqual({ from: 17, to: 17, moves: false, noCities: false, next: null });
     expect(astMove(at(16, 9), 'basic', 'Rome').next).toBeNull();
   });
 });
