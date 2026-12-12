@@ -418,7 +418,7 @@ export function EndTurnSheet({ onClose }: { onClose: () => void }) {
           {move.moves ? `Move forward to space ${move.to}` : move.to < move.from ? `Go back to space ${move.to}` : `Stay on space ${move.from}`}
           {move.next && <span className="muted"> · {move.next.age.name}</span>}
         </p>
-        {move.noCities && <p className="age-check">With no cities on the map, the Expert A.S.T. moves your marker back one space.</p>}
+        {move.noCities && <p className="age-check">With no cities on the map past the Stone Age, the Expert A.S.T. moves your marker back one space.</p>}
         {move.next && !move.moves && (
           <p className="age-check">
             Space {move.next.space} needs{' '}

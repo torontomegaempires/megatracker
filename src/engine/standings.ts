@@ -139,7 +139,10 @@ export interface AstMove {
   to: number;
   /** Moves forward one space. */
   moves: boolean;
-  /** Expert A.S.T. with no cities on the map: the marker goes back one space (not below the first). */
+  /**
+   * Expert A.S.T., with no cities on the map while the marker is in an age that needs cities:
+   * the marker goes back one space.
+   */
   noCities: boolean;
   /** The age of the next space, and its requirements as checked; null at the end of the track. */
   next: { space: number; age: AstAge; checks: AgeCheck[] } | null;
@@ -148,12 +151,15 @@ export interface AstMove {
 /**
  * The A.S.T. alteration: the succession marker moves one space when the player meets the
  * requirements of the age that space is in, and otherwise stays. Under the Expert A.S.T. a
- * player with no cities goes back one space instead.
+ * player with no cities goes back one space instead, once their marker is in an age that needs
+ * cities (the Stone Age needs none).
  */
 export function astMove(state: GameState, mode: SharedAstMode, nation: string | null | undefined): AstMove {
   const track = astTrack(mode, nation);
   const from = Math.max(AST_START, state.board.astPosition);
-  if (mode === 'expert' && state.board.cities === 0) return { from, to: Math.max(AST_START, from - 1), moves: false, noCities: true, next: null };
+  if (mode === 'expert' && state.board.cities === 0 && ageOfSpace(mode, track, from).cities > 0) {
+    return { from, to: Math.max(AST_START, from - 1), moves: false, noCities: true, next: null };
+  }
   if (from >= track.last) return { from, to: from, moves: false, noCities: false, next: null };
   const space = from + 1;
   const age = ageOfSpace(mode, track, space);
