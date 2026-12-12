@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { rulesFor } from '../data';
+import { buildingById, rulesFor } from '../data';
 import { MAX_BOATS, staleValues, TOKEN_POOL } from '../engine/game';
 import { mapFromStock, potentialCities, tokenCount } from '../engine/selectors';
 import { BASE_TAX_RATE, expansionDefault, taxDue, taxRates } from '../engine/sequence';
 import type { SharedAstMode } from '../engine/standings';
-import { AST_MAX, AST_START, checkpointScore, MAX_CITIES, nextAgeChecks } from '../engine/standings';
+import { astMove, checkpointScore, MAX_CITIES } from '../engine/standings';
 import { Sheet } from '../components/Sheet';
 import { Segmented, Stepper } from '../components/ui';
 import { useShared } from '../state/shared';
@@ -344,6 +344,20 @@ export function BoardSheet({ onClose }: { onClose: () => void }) {
   );
 }
 
+/** The nation this player plays: the one they joined a shared game as, or else the one they chose. */
+export function usePlayerNation(): string | undefined {
+  const { game } = useGame();
+  const { seat, view } = useShared();
+  const seated = seat && view?.code === seat.code ? view.standings.find((r) => r.seat === seat.seat)?.nation : undefined;
+  return seated || (game.buildings.civ ? buildingById(game.buildings.civ)?.civ : undefined);
+}
+
+/** Whether this phone is in a shared game that is still going: then the table ends turns together. */
+export function useTableTurns(): boolean {
+  const { seat, view } = useShared();
+  return !!seat && view?.code === seat.code && view.status === 'active';
+}
+
 /**
  * How the end of turn is scored and which A.S.T. guide checks the next age: the shared game's,
  * when this phone has a seat in the game it is showing, else this phone's own guide (Basic if off).
@@ -358,24 +372,28 @@ function useTurnScoring(): { mode: SharedAstMode; others: number[] } {
 }
 
 /**
- * The end-of-turn checkpoint: check cities, population and treasury, then choose where the
- * succession marker goes. Nothing here is required; the requirements are shown, not enforced.
+ * The end-of-turn checkpoint: check cities, population and treasury, and see whether the
+ * succession marker moves (the rules decide; it can't be changed here). In a shared game the
+ * turn then waits for the rest of the table; alone, the next turn starts at once.
  */
 export function EndTurnSheet({ onClose }: { onClose: () => void }) {
   const { game, dispatch } = useGame();
   const { mode, others } = useTurnScoring();
-  const [astPosition, setAstPosition] = useState(() => Math.min(AST_MAX, game.board.astPosition + 1));
-  const next = nextAgeChecks(game, mode);
+  const nation = usePlayerNation();
+  const table = useTableTurns();
+  const move = astMove(game, mode, nation);
   const unsupported = potentialCities(game).lacking;
-  const score = checkpointScore(game, mode, astPosition, others);
+  const score = checkpointScore(game, mode, move.to, others);
   const confirm = () => {
-    dispatch({ type: 'endTurn', astPosition, score, at: new Date().toISOString() });
+    const at = new Date().toISOString();
+    if (table) dispatch({ type: 'markEnded', astPosition: move.to, score, at });
+    else dispatch({ type: 'endTurn', astPosition: move.to, score, at, turn: game.turn });
     onClose();
   };
   return (
     <Sheet
       title={`End turn ${game.turn}`}
-      subtitle="Check your board, then move your succession marker"
+      subtitle="Check your board before the A.S.T. alteration"
       onClose={onClose}
       footer={
         <>
@@ -396,17 +414,14 @@ export function EndTurnSheet({ onClose }: { onClose: () => void }) {
       </div>
       <div className="section">
         <h3>A.S.T. alteration</h3>
-        <div className="field">
-          <label>
-            A.S.T. position
-            <span className="hint">Now {game.board.astPosition}. Where does your marker go?</span>
-          </label>
-          <Stepper label="A.S.T. position after this turn" editable value={astPosition} min={AST_START} max={AST_MAX} onChange={setAstPosition} />
-        </div>
-        {next ? (
+        <p className={`ast-move${move.moves ? ' good' : ''}`}>
+          {move.moves ? `Move forward to space ${move.to}` : `Stay on space ${move.from}`}
+          {move.next && <span className="muted"> · {move.next.age.name}</span>}
+        </p>
+        {move.next && !move.moves && (
           <p className="age-check">
-            <strong>{next.age.name}:</strong>{' '}
-            {next.checks.map((c, i) => (
+            Space {move.next.space} needs{' '}
+            {move.next.checks.map((c, i) => (
               <span key={c.label}>
                 {i > 0 && ', '}
                 {c.label} <span className={c.ok ? 'good' : 'bad'}>{c.ok ? '✓' : '✗'}</span>
@@ -414,11 +429,11 @@ export function EndTurnSheet({ onClose }: { onClose: () => void }) {
               </span>
             ))}
           </p>
-        ) : (
-          <p className="age-check muted">Every age’s requirements are met.</p>
         )}
+        {!move.next && <p className="age-check muted">Your marker is at the end of the A.S.T.</p>}
         <p className="muted" style={{ fontSize: 13 }}>
           {mode === 'expert' ? 'Expert' : 'Basic'} A.S.T. Score after this turn: <span className="num">{score}</span>
+          {table && '. The next turn starts once everyone at the table has ended this one.'}
         </p>
       </div>
     </Sheet>

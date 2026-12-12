@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { RULES } from '../data';
 import { newGame, reducer } from './game';
 import type { SeatSnapshot } from './standings';
-import { cleanSnapshot, qualifiedAge, scoreSeat, snapshotOf, standings } from './standings';
+import { ageOfSpace, astMove, astTrack, cleanSnapshot, qualifiedAge, scoreSeat, snapshotOf, standings } from './standings';
 
 const we = RULES.we.advances;
 const byPrice = (min: number, max: number) => we.filter((a) => a.price >= min && a.price <= max);
@@ -97,15 +97,49 @@ describe('snapshots', () => {
     let g = newGame('west', 9);
     g = reducer(g, { type: 'setBoard', board: { cities: 4, astPosition: 7 } });
     g = reducer(g, { type: 'setBuildings', buildings: { enabled: true, civ: 'rome' } });
-    expect(snapshotOf(g)).toEqual({ owned: [], cities: 4, astPosition: 7, buildings: { civ: 'rome', owned: null, controlled: [] }, census: null });
+    expect(snapshotOf(g)).toEqual({ owned: [], cities: 4, astPosition: 7, buildings: { civ: 'rome', owned: null, controlled: [] }, census: null, ended: null, movedOn: null });
     expect(snapshotOf(newGame('fareast', 5)).buildings).toBeNull();
   });
 
   it('cleans what a phone sends', () => {
     const real = we[0].name;
     const s = cleanSnapshot('west', { owned: [real, real, 'Not an Advance', 3], cities: 99, astPosition: -4, buildings: { civ: 'atlantis', owned: 'rome', controlled: ['rome', 'nowhere'] } });
-    expect(s).toEqual({ owned: [real], cities: 9, astPosition: 1, buildings: { civ: null, owned: 'rome', controlled: ['rome'] }, census: null });
+    expect(s).toEqual({ owned: [real], cities: 9, astPosition: 1, buildings: { civ: null, owned: 'rome', controlled: ['rome'] }, census: null, ended: null, movedOn: null });
     expect(cleanSnapshot('fareast', { buildings: { owned: 'rome', controlled: ['tang'] } }).buildings).toEqual({ civ: null, owned: null, controlled: ['tang'] });
-    expect(cleanSnapshot('west', null)).toEqual({ ...snap(), census: null });
+    expect(cleanSnapshot('west', null)).toEqual({ ...snap(), census: null, ended: null, movedOn: null });
+  });
+});
+
+describe('A.S.T. alteration', () => {
+  const at = (astPosition: number, cities: number) => {
+    const g = newGame('west', 7);
+    return { ...g, board: { ...g.board, astPosition, cities } };
+  };
+
+  it('uses the default track, or a nation’s own, under each A.S.T.', () => {
+    expect(astTrack('basic', 'Rome')).toEqual({ starts: [1, 6, 9, 12, 15, 16], last: 16 });
+    expect(astTrack('basic', 'saba')).toEqual({ starts: [1, 7, 10, 12, 15, 16], last: 16 });
+    expect(astTrack('basic', 'Carthage')).toEqual({ starts: [1, 6, 10, 12, 15, 16], last: 16 });
+    expect(astTrack('expert', 'Kushan')).toEqual({ starts: [1, 7, 9, 12, 15, 16], last: 17 });
+    expect(astTrack('expert', 'Carthage')).toEqual(astTrack('expert', 'Rome'));
+    // The Far East has no table yet.
+    expect(astTrack('expert', 'Tang')).toEqual(astTrack('expert', null));
+    expect(ageOfSpace('expert', astTrack('expert', 'Rome'), 17).abbr).toBe('LIA');
+  });
+
+  it('moves into the next space when its age’s requirements are met, and stays otherwise', () => {
+    // Expert: space 6 is the Early Bronze Age (3 cities) for Rome, still the Stone Age for Minoa.
+    expect(astMove(at(5, 2), 'expert', 'Rome')).toMatchObject({ from: 5, to: 5, moves: false, next: { space: 6 } });
+    expect(astMove(at(5, 2), 'expert', 'Rome').next!.age.abbr).toBe('EBA');
+    expect(astMove(at(5, 3), 'expert', 'Rome')).toMatchObject({ to: 6, moves: true });
+    expect(astMove(at(5, 0), 'expert', 'Minoa')).toMatchObject({ to: 6, moves: true });
+    // Basic: space 9 is still the Early Bronze Age for Celt (2 cities) but the Middle for Rome.
+    expect(astMove(at(8, 2), 'basic', 'Celt')).toMatchObject({ to: 9, moves: true });
+    expect(astMove(at(8, 2), 'basic', 'Rome')).toMatchObject({ to: 8, moves: false });
+  });
+
+  it('stays at the end of the track', () => {
+    expect(astMove(at(17, 9), 'expert', 'Rome')).toEqual({ from: 17, to: 17, moves: false, next: null });
+    expect(astMove(at(16, 9), 'basic', 'Rome').next).toBeNull();
   });
 });

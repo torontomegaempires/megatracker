@@ -203,6 +203,10 @@ export interface StandingView {
   /** The seat's latest census, or null when it hasn't taken one. */
   census: { turn: number; count: number } | null;  /** Holds Military or Military Strategy, so moves after everyone without. */
   movesLast: boolean;
+  /** The turn the seat has ended and is waiting on, if any. */
+  ended: number | null;
+  /** The host moved the table on past this turn. */
+  movedOn: number | null;
 }
 
 /** A game as the Game tab shows it: Mega Games' game, scored with Megatracker's rules. */
@@ -284,6 +288,8 @@ export function toTableView(game: LiveGame, replace?: { seat: number; snapshot: 
         turn,
         census,
         movesLast: movesLast(snap?.owned ?? []),
+        ended: snap?.ended ?? null,
+        movedOn: snap?.movedOn ?? null,
       };
     }),
   };

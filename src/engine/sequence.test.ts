@@ -3,7 +3,7 @@ import type { BlockId } from '../data';
 import { rulesFor } from '../data';
 import type { GameState } from './game';
 import { loadTurns, newGame, reducer } from './game';
-import { expansionDefault, MOVE_LAST_ADVANCES, movementOrder, movesLast, taxDue, taxRates } from './sequence';
+import { expansionDefault, MOVE_LAST_ADVANCES, movementOrder, movesLast, taxDue, taxRates, turnStep } from './sequence';
 
 const game = (block: BlockId, { cities = 4, tokens = 30, treasury = 0, owned = [] as string[] } = {}): GameState => {
   const g = newGame(block, 5);
@@ -173,5 +173,62 @@ describe('movement order', () => {
     expect(MOVE_LAST_ADVANCES).toEqual(['Military', 'Military Strategy']);
     expect(movesLast(['Military Strategy'])).toBe(true);
     expect(movesLast(['Diplomacy'])).toBe(false);
+  });
+});
+
+describe('the table’s turn', () => {
+  const row = (seat: number, turn: number | null, ended: number | null = null, movedOn: number | null = null) => ({ seat, turn, ended, movedOn });
+
+  it('waits until every seat has ended the turn, this one included', () => {
+    const rows = [row(1, 4, 4), row(2, 4), row(3, 4, 4)];
+    expect(turnStep(rows, 1, 4, true)).toEqual({ kind: 'wait', waiting: [rows[1]] });
+    expect(turnStep(rows, 2, 4, false)).toEqual({ kind: 'wait', waiting: [rows[1]] });
+    expect(turnStep([row(1, 4, 4), row(2, 4, 4)], 1, 4, true)).toEqual({ kind: 'advance', forced: false });
+  });
+
+  it('counts a seat already on the next turn as ended', () => {
+    expect(turnStep([row(1, 4, 4), row(2, 5)], 1, 4, true)).toEqual({ kind: 'advance', forced: false });
+  });
+
+  it('waits for a phone that doesn’t say its turn, until the host moves the table on', () => {
+    const rows = [row(1, 4, 4), row(2, null)];
+    expect(turnStep(rows, 1, 4, true).kind).toBe('wait');
+    const moved = [row(1, 4, 4, 4), row(2, null)];
+    expect(turnStep(moved, 1, 4, true)).toEqual({ kind: 'advance', forced: true });
+    // A phone that hadn't ended moves on too.
+    expect(turnStep([row(1, 5, null, 4), row(3, 4)], 3, 4, false)).toEqual({ kind: 'advance', forced: true });
+  });
+
+  it('moves straight to the table’s turn when two or more behind', () => {
+    expect(turnStep([row(1, 9), row(2, 1)], 2, 1, false)).toEqual({ kind: 'catchUp', turn: 9 });
+    expect(turnStep([row(1, 9), row(2, 8)], 2, 8, false).kind).toBe('wait');
+  });
+
+  it('plays alone: ending the turn moves it on', () => {
+    expect(turnStep([row(1, 2, 2)], 1, 2, true)).toEqual({ kind: 'advance', forced: false });
+  });
+});
+
+describe('ending a turn in a shared game', () => {
+  it('waits with the marker’s move, can be undone, and records it when the turn moves on', () => {
+    let g = newGame('west', 7);
+    g = reducer(g, { type: 'markEnded', astPosition: 2, score: 7, at: 'x' });
+    expect(g.ended).toEqual({ turn: 1, astPosition: 2, score: 7, at: 'x' });
+    expect(g.turn).toBe(1);
+    expect(reducer(g, { type: 'undoEnded' }).ended).toBeNull();
+    g = reducer(g, { type: 'endTurn', astPosition: 2, score: 7, at: 'x' });
+    expect(g).toMatchObject({ turn: 2, ended: null, board: { astPosition: 2 } });
+    expect(g.turns).toHaveLength(1);
+  });
+
+  it('keeps a waiting end only for the turn the phone is on', () => {
+    expect(loadTurns({ turn: 3, ended: { turn: 3, astPosition: 4, score: 9, at: 'x' } }).ended).toEqual({ turn: 3, astPosition: 4, score: 9, at: 'x' });
+    expect(loadTurns({ turn: 4, ended: { turn: 3, astPosition: 4, score: 9, at: 'x' } }).ended).toBeNull();
+  });
+
+  it('records the host moving the table on', () => {
+    const g = reducer(reducer(newGame('west', 7), { type: 'setTurn', turn: 5 }), { type: 'moveTableOn', turn: 5 });
+    expect(g.movedOn).toBe(5);
+    expect(loadTurns({ turn: 6, movedOn: 5 }).movedOn).toBe(5);
   });
 });

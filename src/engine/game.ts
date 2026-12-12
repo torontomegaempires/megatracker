@@ -113,6 +113,13 @@ export interface GameState {
   expanded: { turn: number; added: number } | null;
   /** The census (population on the map after Population Expansion), and on which turn. */
   census: { turn: number; count: number } | null;
+  /**
+   * In a shared game, this turn ended and waiting for the rest of the table: the marker's space
+   * and score to record when the turn moves on. Undone until then.
+   */
+  ended: { turn: number; astPosition: number; score: number; at: string } | null;
+  /** The host moved the table on past this turn without waiting for every player. */
+  movedOn: number | null;
 }
 
 /** The turn cities, map tokens and treasury were last set on. */
@@ -261,7 +268,9 @@ export function loadTurns(saved: {
   taxed?: unknown;
   expanded?: unknown;
   census?: unknown;
-}): Pick<GameState, 'turn' | 'setOn' | 'turns' | 'taxed' | 'expanded' | 'census'> {
+  ended?: unknown;
+  movedOn?: unknown;
+}): Pick<GameState, 'turn' | 'setOn' | 'turns' | 'taxed' | 'expanded' | 'census' | 'ended' | 'movedOn'> {
   const turn = turnNumber(saved.turn, 1);
   const on = (saved.setOn ?? {}) as Partial<Record<keyof SetOn, unknown>>;
   const setOn: SetOn = {
@@ -288,6 +297,14 @@ export function loadTurns(saved: {
   const taxed = onTurn(saved.taxed, 'amount');
   const expanded = onTurn(saved.expanded, 'added');
   const census = onTurn(saved.census, 'count');
+  // A turn ended on this phone only waits while the phone is still on it.
+  const e = (saved.ended ?? {}) as Record<string, unknown>;
+  const endedValues = [e.turn, e.astPosition, e.score].map(num);
+  const ended =
+    endedValues.every((v) => v !== null) && endedValues[0] === turn && typeof e.at === 'string'
+      ? { turn, astPosition: Math.max(1, Math.round(endedValues[1]!)), score: endedValues[2]!, at: e.at }
+      : null;
+  const moved = num(saved.movedOn);
   return {
     turn,
     setOn,
@@ -295,6 +312,8 @@ export function loadTurns(saved: {
     taxed: taxed && { turn: taxed.turn, amount: taxed.n },
     expanded: expanded && { turn: expanded.turn, added: Math.min(TOKEN_POOL, expanded.n) },
     census: census && { turn: census.turn, count: Math.min(TOKEN_POOL, census.n) },
+    ended,
+    movedOn: moved !== null && moved >= 1 ? Math.min(turn, Math.round(moved)) : null,
   };
 }
 
@@ -351,6 +370,7 @@ function endTurn(state: GameState, astPosition: number, score: number, at: strin
     setOn: { cities: state.turn, tokens: state.turn, treasury: state.turn },
     turns: keepLatest([...state.turns, checkpoint]),
     turn: Math.min(MAX_TURN, state.turn + 1),
+    ended: null,
   };
 }
 
@@ -395,6 +415,8 @@ export function newGame(block: BlockId, playerCount: number, buildings = false, 
     taxed: null,
     expanded: null,
     census: null,
+    ended: null,
+    movedOn: null,
   };
 }
 
@@ -428,13 +450,20 @@ export type Action =
   | { type: 'toggleCalamity'; name: string }
   | { type: 'clearCalamities' }
   /** `score` is the total after the move, as the shared game (or the same formula alone) scores it; `at` is an ISO time. */
-  | { type: 'endTurn'; astPosition: number; score: number; at: string }
+  /** Records the A.S.T. checkpoint and starts the next turn; with `turn`, only if still on that turn. */
+  | { type: 'endTurn'; astPosition: number; score: number; at: string; turn?: number }
   /** Corrects the turn number; nothing is recorded. */
   | { type: 'setTurn'; turn: number }
   /** Tax Collection: `amount` tokens from stock to treasury, once per turn. */
   | { type: 'collectTax'; amount: number }
   /** Takes back this turn's tax. */
   | { type: 'undoTax' }
+  /** In a shared game: this turn is over for this player, waiting for the rest of the table. */
+  | { type: 'markEnded'; astPosition: number; score: number; at: string }
+  /** Takes back ending this turn, while the table is still waiting. */
+  | { type: 'undoEnded' }
+  /** The host moves the table on past `turn` without waiting for everyone. */
+  | { type: 'moveTableOn'; turn: number }
   /** Population Expansion: `added` tokens from stock onto the map, once per turn. */
   | { type: 'expand'; added: number }
   /** Takes back this turn's expansion. */
@@ -534,6 +563,7 @@ export function reducer(state: GameState, action: Action): GameState {
 function apply(state: GameState, action: Action): GameState {
   switch (action.type) {
     case 'endTurn':
+      if (action.turn !== undefined && action.turn !== state.turn) return state;
       return endTurn(state, action.astPosition, action.score, action.at);
     case 'collectTax': {
       // Tax comes from stock, so it can't be more than stock holds; a second collection replaces the first.
@@ -552,6 +582,12 @@ function apply(state: GameState, action: Action): GameState {
       if (state.taxed?.turn !== state.turn) return state;
       return { ...state, funding: { ...state.funding, treasury: Math.max(0, state.funding.treasury - state.taxed.amount) }, taxed: null };
     }
+    case 'markEnded':
+      return { ...state, ended: { turn: state.turn, astPosition: Math.max(1, Math.round(action.astPosition)), score: action.score, at: action.at } };
+    case 'undoEnded':
+      return state.ended ? { ...state, ended: null } : state;
+    case 'moveTableOn':
+      return { ...state, movedOn: Math.max(state.movedOn ?? 0, Math.min(state.turn, Math.round(action.turn))) };
     case 'expand': {
       // Tokens come from stock, so no more than stock holds; expanding again replaces the first.
       const back = state.expanded?.turn === state.turn ? state.expanded.added : 0;
@@ -586,6 +622,8 @@ function apply(state: GameState, action: Action): GameState {
         taxed: kept(state.taxed),
         expanded: kept(state.expanded),
         census: kept(state.census),
+        ended: state.ended?.turn === turn ? state.ended : null,
+        movedOn: state.movedOn === null ? null : Math.min(turn, state.movedOn),
       };
     }
     case 'toggleConsider': {

@@ -89,7 +89,7 @@ describe('turns', () => {
 
 describe('loading turns', () => {
   it('starts an older save on turn 1 with every value set on turn 1', () => {
-    expect(loadTurns({})).toEqual({ turn: 1, setOn: { cities: 1, tokens: 1, treasury: 1 }, turns: [], taxed: null, expanded: null, census: null });
+    expect(loadTurns({})).toEqual({ turn: 1, setOn: { cities: 1, tokens: 1, treasury: 1 }, turns: [], taxed: null, expanded: null, census: null, ended: null, movedOn: null });
   });
 
   it('keeps a saved turn and log, dropping broken checkpoints and values set after the turn', () => {
