@@ -2,7 +2,8 @@ import type { CreateGameRequest, LiveGame } from '@torontomegaempires/megagames-
 import { isNewerView, LiveApiError, normalizeCode } from '@torontomegaempires/megagames-client';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { SeatSnapshot } from '../engine/standings';
-import { snapshotOf } from '../engine/standings';
+import { astMove, checkpointScore, snapshotOf } from '../engine/standings';
+import { turnStep } from '../engine/sequence';
 import { newGame } from '../engine/game';
 import type { CreateDraft, GroupPass, SignInReturn } from '../shared/connect';
 import { readSignInReturn } from '../shared/connect';
@@ -133,7 +134,7 @@ export function errorText(e: unknown): string {
 const SharedContext = createContext<Shared | null>(null);
 
 export function SharedProvider({ children }: { children: ReactNode }) {
-  const { game } = useStore();
+  const { game, dispatch } = useStore();
   const outbox = useMemo(() => new Outbox(client, storage()), []);
   const [seat, setSeatState] = useState<Seat | null>(() => {
     write(OLD_SEAT_KEY, null);
@@ -265,6 +266,32 @@ export function SharedProvider({ children }: { children: ReactNode }) {
     return toTableView(shown, mine);
   }, [shown, seat, snapshot, turn]);
   const ended = view?.status === 'ended';
+
+  // The table's turn: start the next one once every seat has ended this one (or the host moved
+  // the table on), and catch up with the table after joining late. `turn` on the action keeps a
+  // repeated run from moving on twice.
+  const step = useMemo(() => {
+    if (!game || !seat || !view || view.code !== seat.code || view.status !== 'active') return null;
+    return turnStep(view.standings, seat.seat, game.turn, game.ended?.turn === game.turn);
+  }, [game, seat, view]);
+  useEffect(() => {
+    if (!game || !seat || !view || !step) return;
+    if (step.kind === 'catchUp') {
+      dispatch({ type: 'setTurn', turn: step.turn });
+    } else if (step.kind === 'advance') {
+      const waiting = game.ended?.turn === game.turn ? game.ended : null;
+      if (waiting) {
+        dispatch({ type: 'endTurn', astPosition: waiting.astPosition, score: waiting.score, at: waiting.at, turn: game.turn });
+      } else {
+        // The host moved the table on before this player ended: the marker moves as the rules say.
+        const nation = view.standings.find((r) => r.seat === seat.seat)?.nation;
+        const move = astMove(game, view.astMode, nation);
+        const others = view.standings.filter((r) => r.seat !== seat.seat).map((r) => r.score.astPosition);
+        const score = checkpointScore(game, view.astMode, move.to, others);
+        dispatch({ type: 'endTurn', astPosition: move.to, score, at: new Date().toISOString(), turn: game.turn });
+      }
+    }
+  }, [step, game, seat, view, dispatch]);
 
   // Queue a save of this seat whenever its score could have changed: a change on this phone, or a
   // new view (another player reaching the Late Iron Age changes the solo bonus). The save is

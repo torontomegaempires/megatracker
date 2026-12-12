@@ -3,13 +3,14 @@ import type { Calamity, Credits } from '../data';
 import { buildingById, buildingCost, buildingsIn, COLOR_NAMES, COLORS, ERAS, nationsByAst, rulesFor, SPECIAL_BUILDING_VP } from '../data';
 import { choiceCanTap, choicePrompt, choiceReady, choiceTap } from '../engine/credits';
 import { isBarred, zeroCredits } from '../engine/game';
-import { calamityDescription, chainDiscount, cost, creditFor } from '../engine/selectors';
+import { calamityDescription, chainDiscount, cost, creditFor, potentialCities } from '../engine/selectors';
 import { calamityEffect, resolveOrder } from '../engine/calamities';
 import { Icon } from '../components/Icon';
 import { Sheet } from '../components/Sheet';
 import { buildingPoints } from '../engine/selectors';
 import { advanceColors, colorNames, CreditPills, GREY_FIELD, NationList, nationStyle, RulesText } from '../components/ui';
 import { useGame } from '../state/store';
+import { CitiesField, PopulationField } from './BoardFields';
 
 // --------------------------------------------------------------- advance
 
@@ -284,10 +285,36 @@ function YourEffect({ c }: { c: Calamity }) {
 // ------------------------------------------------------ resolve calamities
 
 /** Steps through the drawn calamities in the order they are resolved. */
+/** Once every calamity is resolved: the cities and population they leave you with. */
+function AfterCalamitiesSheet({ onClose }: { onClose: () => void }) {
+  const { game } = useGame();
+  const unsupported = potentialCities(game).lacking;
+  return (
+    <Sheet
+      title="After calamities"
+      subtitle="Set what's left on the map"
+      onClose={onClose}
+      footer={
+        <button type="button" className="btn btn-primary btn-block" onClick={onClose}>
+          Done
+        </button>
+      }
+    >
+      <div className="section">
+        <CitiesField />
+        <PopulationField />
+        {unsupported && <p className="bad field-problem">You don't have enough population to support your cities.</p>}
+      </div>
+    </Sheet>
+  );
+}
+
 export function ResolveSheet({ onClose }: { onClose: () => void }) {
   const { game, dispatch } = useGame();
   const [order] = useState(() => resolveOrder(game, game.calamities));
   const [step, setStep] = useState(0);
+  const [after, setAfter] = useState(false);
+  if (after) return <AfterCalamitiesSheet onClose={onClose} />;
   const c = order[step];
   if (!c) return null;
   const last = step === order.length - 1;
@@ -309,7 +336,7 @@ export function ResolveSheet({ onClose }: { onClose: () => void }) {
             onClick={() => {
               if (!last) return setStep(step + 1);
               dispatch({ type: 'clearCalamities' });
-              onClose();
+              setAfter(true);
             }}
           >
             {last ? 'Done' : `Next: ${order[step + 1].name}`}

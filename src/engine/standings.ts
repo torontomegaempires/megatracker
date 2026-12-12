@@ -1,5 +1,5 @@
 import type { Advance, BlockId } from '../data';
-import { buildingIn, rulesFor } from '../data';
+import { buildingIn, nationByName, rulesFor } from '../data';
 import type { GameState } from './game';
 import { MAX_TURN, TOKEN_POOL } from './game';
 import type { AstAge } from './selectors';
@@ -25,6 +25,10 @@ export interface SeatSnapshot {
   buildings: { civ: string | null; owned: string | null; controlled: string[] } | null;
   /** The player's latest census, for the table's order of movement. Not part of the score. */
   census?: { turn: number; count: number } | null;
+  /** The turn the player has ended and is waiting on the table for. */
+  ended?: number | null;
+  /** The host moved the table on past this turn. */
+  movedOn?: number | null;
 }
 
 export function snapshotOf(state: GameState): SeatSnapshot {
@@ -35,6 +39,8 @@ export function snapshotOf(state: GameState): SeatSnapshot {
     astPosition: state.board.astPosition,
     buildings: buildingsOn(state) ? { civ, owned, controlled: [...controlled] } : null,
     census: state.census ? { ...state.census } : null,
+    ended: state.ended?.turn ?? null,
+    movedOn: state.movedOn,
   };
 }
 
@@ -61,12 +67,15 @@ export function cleanSnapshot(block: BlockId, raw: unknown): SeatSnapshot {
     typeof c.turn === 'number' && typeof c.count === 'number' && Number.isFinite(c.turn) && Number.isFinite(c.count)
       ? { turn: clampInt(c.turn, 1, MAX_TURN, 1), count: clampInt(c.count, 0, TOKEN_POOL, 0) }
       : null;
+  const turnOrNull = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 1 ? clampInt(v, 1, MAX_TURN, 1) : null);
   return {
     owned,
     cities: clampInt(s.cities, 0, MAX_CITIES, 0),
     astPosition: clampInt(s.astPosition, AST_START, AST_MAX, AST_START),
     buildings,
     census,
+    ended: turnOrNull(s.ended),
+    movedOn: turnOrNull(s.movedOn),
   };
 }
 
@@ -82,6 +91,83 @@ export function qualifiedAge(mode: SharedAstMode, advances: Advance[], cities: n
     reached = a;
   }
   return reached;
+}
+
+/**
+ * The A.S.T. track: the space each age starts on (Stone Age first, Late Iron Age last), and the
+ * last space. Some nations' Stone or Bronze Ages run longer. The Far East has no table of its own
+ * yet, so it uses the defaults.
+ */
+export interface AstTrack {
+  starts: number[];
+  last: number;
+}
+
+const TRACKS: Record<SharedAstMode, { base: AstTrack; nations: [string[], number[]][] }> = {
+  basic: {
+    base: { starts: [1, 6, 9, 12, 15, 16], last: 16 },
+    nations: [
+      [['Minoa', 'Saba'], [1, 7, 10, 12, 15, 16]],
+      [['Celt', 'Carthage', 'Iberia', 'Parthia'], [1, 6, 10, 12, 15, 16]],
+    ],
+  },
+  expert: {
+    base: { starts: [1, 6, 9, 12, 15, 16], last: 17 },
+    nations: [[['Minoa', 'Saba', 'Kushan', 'Iberia'], [1, 7, 9, 12, 15, 16]]],
+  },
+};
+
+/** A nation's A.S.T. track under this A.S.T. */
+export function astTrack(mode: SharedAstMode, nation: string | null | undefined): AstTrack {
+  const { base, nations } = TRACKS[mode];
+  const civ = nation ? nationByName(nation)?.civ : undefined;
+  const own = civ && nations.find(([names]) => names.includes(civ));
+  return own ? { starts: own[1], last: base.last } : base;
+}
+
+/** The age a space of the track belongs to. */
+export function ageOfSpace(mode: SharedAstMode, track: AstTrack, space: number): AstAge {
+  let i = 0;
+  track.starts.forEach((start, n) => {
+    if (space >= start) i = n;
+  });
+  return AST[mode][i];
+}
+
+export interface AstMove {
+  from: number;
+  to: number;
+  /** Moves forward one space. */
+  moves: boolean;
+  /**
+   * Expert A.S.T., with no cities on the map while the marker is in an age that needs cities:
+   * the marker goes back one space.
+   */
+  noCities: boolean;
+  /** The age of the next space, and its requirements as checked; null at the end of the track. */
+  next: { space: number; age: AstAge; checks: AgeCheck[] } | null;
+}
+
+/**
+ * The A.S.T. alteration: the succession marker moves one space when the player meets the
+ * requirements of the age that space is in, and otherwise stays. Under the Expert A.S.T. a
+ * player with no cities goes back one space instead, once their marker is in an age that needs
+ * cities (the Stone Age needs none).
+ */
+export function astMove(state: GameState, mode: SharedAstMode, nation: string | null | undefined): AstMove {
+  const track = astTrack(mode, nation);
+  const from = Math.max(AST_START, state.board.astPosition);
+  if (mode === 'expert' && state.board.cities === 0 && ageOfSpace(mode, track, from).cities > 0) {
+    return { from, to: Math.max(AST_START, from - 1), moves: false, noCities: true, next: null };
+  }
+  if (from >= track.last) return { from, to: from, moves: false, noCities: false, next: null };
+  const space = from + 1;
+  const age = ageOfSpace(mode, track, space);
+  const rules = rulesFor(state.block);
+  const advances = state.owned.map((n) => rules.byName.get(n)).filter((a): a is Advance => !!a);
+  const ages = AST[mode];
+  const moves = ages.indexOf(qualifiedAge(mode, advances, state.board.cities)) >= ages.indexOf(age);
+  return { from, to: moves ? space : from, moves, noCities: false, next: { space, age, checks: ageChecks(age, advances, state.board.cities) } };
 }
 
 export interface SeatScore {
@@ -184,6 +270,11 @@ export function nextAgeChecks(state: GameState, mode: SharedAstMode): { age: Ast
   const reached = qualifiedAge(mode, advances, cities);
   const age = ages[ages.indexOf(reached) + 1];
   if (!age) return null;
+  return { age, checks: ageChecks(age, advances, cities) };
+}
+
+/** An age's requirements, each checked against these Advances and cities. */
+function ageChecks(age: AstAge, advances: Advance[], cities: number): AgeCheck[] {
   const parts = age.text.split(', ');
   const vp = advances.reduce((t, a) => t + a.vp, 0);
   const cards = advances.filter((a) => a.price >= age.minPrice && a.price <= age.maxPrice).length;
@@ -192,5 +283,5 @@ export function nextAgeChecks(state: GameState, mode: SharedAstMode): { age: Ast
     if (label.endsWith(' VP')) checks.push({ label, ok: vp >= age.vp, have: vp });
     else checks.push({ label, ok: cards >= age.cards, have: cards });
   }
-  return { age, checks };
+  return checks;
 }

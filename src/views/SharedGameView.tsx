@@ -16,8 +16,8 @@ import type { StandingView, TableView } from '../shared/megagames';
 import { claimUrl, gamePageUrl, GROUP_SIGNIN, progressOf, SITE_URL, USE_MOCK } from '../shared/megagames';
 import { errorText, MOCK_SIGNIN_PARAM, PassRefused, savedPlayerName, useShared, useStandingsPolling } from '../state/shared';
 import { useGame, useStore } from '../state/store';
-import { movementOrder } from '../engine/sequence';
-import { AstPositionField, CitiesField, EndTurnButton, ThisTurn } from './BoardFields';
+import { movementOrder, turnStep } from '../engine/sequence';
+import { EndTurnButton } from './BoardFields';
 
 const astLabel = (m: SharedAstMode) => (m === 'basic' ? 'Basic A.S.T.' : 'Expert A.S.T.');
 
@@ -71,7 +71,6 @@ export function SharedGameView({
             phone then shows every nation’s score, rank and A.S.T. era as the game goes on.
           </p>
           <div className="panel shared-me">
-            <ThisTurn />
             <EndTurnButton onClick={onEndTurn} />
           </div>
           <div className="shared-actions">
@@ -129,11 +128,8 @@ function Standings({ view, onEndTurn }: { view: TableView; onEndTurn: () => void
 
       {!ended && (
         <div className="panel shared-me">
-          <ThisTurn />
-          <AstPositionField />
-          <CitiesField />
           <SyncLine status={status} pending={pending} finishing={finishing} live={live} onRetry={sendNow} />
-          <EndTurnButton onClick={onEndTurn} />
+          <TableTurn view={view} host={isHost} onEndTurn={onEndTurn} />
         </div>
       )}
 
@@ -276,6 +272,37 @@ function SyncLine({
 }
 
 /**
+ * Ending the turn at a shared table: End turn, then who the table is waiting for, with Undo
+ * until everyone has ended. The host can start the next turn without waiting, once they've ended.
+ */
+function TableTurn({ view, host, onEndTurn }: { view: TableView; host: boolean; onEndTurn: () => void }) {
+  const { game, dispatch } = useGame();
+  const { seat } = useShared();
+  const endedHere = game.ended?.turn === game.turn;
+  if (!endedHere || !seat) return <EndTurnButton onClick={onEndTurn} />;
+  const step = turnStep(view.standings, seat.seat, game.turn, true);
+  const waiting = step.kind === 'wait' ? step.waiting : [];
+  return (
+    <div className="table-turn">
+      <div className="field turn-row is-done">
+        <label>
+          Turn {game.turn} ended
+          <span className="hint">{waiting.length ? `Waiting for ${waiting.map((r) => r.nation).join(', ')}` : 'Starting the next turn…'}</span>
+        </label>
+        <button type="button" className="btn btn-quiet" onClick={() => dispatch({ type: 'undoEnded' })}>
+          Undo
+        </button>
+      </div>
+      {host && waiting.length > 0 && (
+        <button type="button" className="btn btn-block" onClick={() => dispatch({ type: 'moveTableOn', turn: game.turn })}>
+          Start turn {game.turn + 1} without {waiting.length === 1 ? waiting[0].nation : `${waiting.length} players`}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/**
  * The order of movement from the latest census any phone has taken: largest first, holders of
  * Military or Military Strategy after everyone else. Seats that haven't counted for that turn are
  * listed apart, as their place isn't known yet.
@@ -334,7 +361,7 @@ function StandingRow({ row, mine, behind, onRemove }: { row: StandingView; mine:
               {' · '}
               <span className={behind ? 'standing-turn is-behind' : 'standing-turn'}>
                 Turn {row.turn}
-                {behind && ', behind'}
+                {row.ended === row.turn ? ', ended' : behind && ', behind'}
               </span>
             </>
           )}

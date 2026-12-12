@@ -56,6 +56,17 @@ export function taxDue(state: GameState, rate: number): TaxDue {
   };
 }
 
+/**
+ * Population Expansion's usual amount: every token on the map doubles, as far as stock allows.
+ * An expansion already made this turn is left out, so the suggestion stays the same after one.
+ */
+export function expansionDefault(state: GameState): number {
+  const back = state.expanded?.turn === state.turn ? state.expanded.added : 0;
+  const tokens = Math.max(0, state.board.tokens - back);
+  const stock = Math.max(0, tokenCount(state).stock + back);
+  return Math.min(tokens, stock);
+}
+
 /** A seat in the order of movement. */
 export interface CensusEntry {
   id: string;
@@ -89,4 +100,37 @@ export function movementOrder<T extends CensusEntry>(entries: T[]): { order: T[]
     .sort((a, b) => Number(a.movesLast) - Number(b.movesLast) || b.census! - a.census! || byAst(a, b));
   const uncounted = entries.filter((e) => e.census === null).sort(byAst);
   return { order, uncounted };
+}
+
+/** A seat as the table's turn sees it. */
+export interface TurnSeat {
+  seat: number;
+  /** The turn the seat's phone is on; null when it doesn't say (an older phone). */
+  turn: number | null;
+  /** The turn the seat has ended and is waiting on, if any. */
+  ended: number | null;
+  /** The host moved the table on past this turn. */
+  movedOn: number | null;
+}
+
+export type TurnStep<T> =
+  /** Stay on the turn: these seats haven't ended it yet. */
+  | { kind: 'wait'; waiting: T[] }
+  /** Every seat has ended the turn, or the host moved the table on: start the next one. */
+  | { kind: 'advance'; forced: boolean }
+  /** This phone is well behind the table (it joined late, or was away): go straight to `turn`. */
+  | { kind: 'catchUp'; turn: number };
+
+/**
+ * What this phone does about its turn, given every seat at the table (this one included, as it
+ * stands on this phone). A turn moves on once every seat has ended it; a seat already on a later
+ * turn has. The host can move the table on without waiting. A phone two or more turns behind
+ * the table jumps to the table's turn rather than ending each turn it missed.
+ */
+export function turnStep<T extends TurnSeat>(rows: T[], me: number, turn: number, endedHere: boolean): TurnStep<T> {
+  const tableTurn = Math.max(0, ...rows.map((r) => r.turn ?? 0));
+  if (!endedHere && tableTurn >= turn + 2) return { kind: 'catchUp', turn: tableTurn };
+  if (rows.some((r) => (r.movedOn ?? 0) >= turn)) return { kind: 'advance', forced: true };
+  const waiting = rows.filter((r) => (r.seat === me ? !endedHere : !((r.turn ?? 0) > turn || (r.ended ?? 0) >= turn)));
+  return waiting.length === 0 ? { kind: 'advance', forced: false } : { kind: 'wait', waiting };
 }
