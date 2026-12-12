@@ -17,7 +17,7 @@ import { claimUrl, gamePageUrl, GROUP_SIGNIN, progressOf, SITE_URL, USE_MOCK } f
 import { errorText, MOCK_SIGNIN_PARAM, PassRefused, savedPlayerName, useShared, useStandingsPolling } from '../state/shared';
 import { useGame, useStore } from '../state/store';
 import { movementOrder } from '../engine/sequence';
-import { AstPositionField, CitiesField, EndTurnButton, ThisTurn } from './BoardFields';
+import { EndTurnButton } from './BoardFields';
 
 const astLabel = (m: SharedAstMode) => (m === 'basic' ? 'Basic A.S.T.' : 'Expert A.S.T.');
 
@@ -71,7 +71,6 @@ export function SharedGameView({
             phone then shows every nation’s score, rank and A.S.T. era as the game goes on.
           </p>
           <div className="panel shared-me">
-            <ThisTurn />
             <EndTurnButton onClick={onEndTurn} />
           </div>
           <div className="shared-actions">
@@ -129,9 +128,6 @@ function Standings({ view, onEndTurn }: { view: TableView; onEndTurn: () => void
 
       {!ended && (
         <div className="panel shared-me">
-          <ThisTurn />
-          <AstPositionField />
-          <CitiesField />
           <SyncLine status={status} pending={pending} finishing={finishing} live={live} onRetry={sendNow} />
           <EndTurnButton onClick={onEndTurn} />
         </div>

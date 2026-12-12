@@ -56,6 +56,17 @@ export function taxDue(state: GameState, rate: number): TaxDue {
   };
 }
 
+/**
+ * Population Expansion's usual amount: every token on the map doubles, as far as stock allows.
+ * An expansion already made this turn is left out, so the suggestion stays the same after one.
+ */
+export function expansionDefault(state: GameState): number {
+  const back = state.expanded?.turn === state.turn ? state.expanded.added : 0;
+  const tokens = Math.max(0, state.board.tokens - back);
+  const stock = Math.max(0, tokenCount(state).stock + back);
+  return Math.min(tokens, stock);
+}
+
 /** A seat in the order of movement. */
 export interface CensusEntry {
   id: string;

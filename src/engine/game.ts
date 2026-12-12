@@ -97,7 +97,7 @@ export interface GameState {
    * entered: as the number left in reserve out of the 55-token pool. `astPosition` is the
    * space your succession marker is on, from 1 (the start) up.
    */
-  board: { cities: number; tokens: number; tokensAsReserve: boolean; astPosition: number };
+  board: { cities: number; tokens: number; tokensAsReserve: boolean; astPosition: number; boats: number };
   buildings: BuildingsState;
   /** Calamities drawn this turn, waiting to be resolved (by name). */
   calamities: string[];
@@ -109,6 +109,8 @@ export interface GameState {
   turns: TurnCheckpoint[];
   /** Tax collected, and on which turn: offered again on a later turn. */
   taxed: { turn: number; amount: number } | null;
+  /** Tokens added to the map in Population Expansion, and on which turn. */
+  expanded: { turn: number; added: number } | null;
   /** The census (population on the map after Population Expansion), and on which turn. */
   census: { turn: number; count: number } | null;
 }
@@ -241,6 +243,8 @@ export function loadGoal(saved: unknown, block: BlockId): string[] {
 }
 
 /** Turns run from 1 up to this, the most Mega Games accepts. */
+/** Boats a player can have on the map. */
+export const MAX_BOATS = 4;
 export const MAX_TURN = 60;
 
 const turnNumber = (v: unknown, fallback: number) =>
@@ -255,8 +259,9 @@ export function loadTurns(saved: {
   setOn?: unknown;
   turns?: unknown;
   taxed?: unknown;
+  expanded?: unknown;
   census?: unknown;
-}): Pick<GameState, 'turn' | 'setOn' | 'turns' | 'taxed' | 'census'> {
+}): Pick<GameState, 'turn' | 'setOn' | 'turns' | 'taxed' | 'expanded' | 'census'> {
   const turn = turnNumber(saved.turn, 1);
   const on = (saved.setOn ?? {}) as Partial<Record<keyof SetOn, unknown>>;
   const setOn: SetOn = {
@@ -281,12 +286,14 @@ export function loadTurns(saved: {
     return t !== null && n !== null && n >= 0 && t >= 1 && t <= turn ? { turn: Math.round(t), n: Math.round(n) } : null;
   };
   const taxed = onTurn(saved.taxed, 'amount');
+  const expanded = onTurn(saved.expanded, 'added');
   const census = onTurn(saved.census, 'count');
   return {
     turn,
     setOn,
     turns: keepLatest(turns),
     taxed: taxed && { turn: taxed.turn, amount: taxed.n },
+    expanded: expanded && { turn: expanded.turn, added: Math.min(TOKEN_POOL, expanded.n) },
     census: census && { turn: census.turn, count: Math.min(TOKEN_POOL, census.n) },
   };
 }
@@ -379,13 +386,14 @@ export function newGame(block: BlockId, playerCount: number, buildings = false, 
     },
     freePick: null,
     queue: [],
-    board: { cities: 0, tokens: 1, tokensAsReserve: false, astPosition: 1 },
+    board: { cities: 0, tokens: 1, tokensAsReserve: false, astPosition: 1, boats: 0 },
     buildings: newBuildings(buildings),
     calamities: [],
     turn: 1,
     setOn: { cities: 1, tokens: 1, treasury: 1 },
     turns: [],
     taxed: null,
+    expanded: null,
     census: null,
   };
 }
@@ -427,6 +435,10 @@ export type Action =
   | { type: 'collectTax'; amount: number }
   /** Takes back this turn's tax. */
   | { type: 'undoTax' }
+  /** Population Expansion: `added` tokens from stock onto the map, once per turn. */
+  | { type: 'expand'; added: number }
+  /** Takes back this turn's expansion. */
+  | { type: 'undoExpand' }
   /** The census: population on the map is `count`. */
   | { type: 'takeCensus'; count: number };
 
@@ -540,6 +552,23 @@ function apply(state: GameState, action: Action): GameState {
       if (state.taxed?.turn !== state.turn) return state;
       return { ...state, funding: { ...state.funding, treasury: Math.max(0, state.funding.treasury - state.taxed.amount) }, taxed: null };
     }
+    case 'expand': {
+      // Tokens come from stock, so no more than stock holds; expanding again replaces the first.
+      const back = state.expanded?.turn === state.turn ? state.expanded.added : 0;
+      const tokens = Math.max(0, state.board.tokens - back);
+      const stock = Math.max(0, TOKEN_POOL - tokens - state.funding.treasury);
+      const added = Math.max(0, Math.min(stock, Math.round(action.added)));
+      return {
+        ...state,
+        board: { ...state.board, tokens: tokens + added },
+        expanded: { turn: state.turn, added },
+        setOn: { ...state.setOn, tokens: state.turn },
+      };
+    }
+    case 'undoExpand': {
+      if (state.expanded?.turn !== state.turn) return state;
+      return { ...state, board: { ...state.board, tokens: Math.max(0, state.board.tokens - state.expanded.added) }, expanded: null };
+    }
     case 'takeCensus': {
       const count = Math.max(0, Math.min(TOKEN_POOL, Math.round(action.count)));
       // Counting confirms population even when it hasn't changed.
@@ -555,6 +584,7 @@ function apply(state: GameState, action: Action): GameState {
         turn,
         setOn: { cities: Math.min(turn, s.cities), tokens: Math.min(turn, s.tokens), treasury: Math.min(turn, s.treasury) },
         taxed: kept(state.taxed),
+        expanded: kept(state.expanded),
         census: kept(state.census),
       };
     }
@@ -636,8 +666,11 @@ function apply(state: GameState, action: Action): GameState {
       const amount: ExtraCredit = action.activation === 'gain10' ? -10 : '10for10';
       return { ...state, queue: [...state.queue, { kind: 'choice', source: action.source, amount, cancelable: true }] };
     }
-    case 'setBoard':
-      return { ...state, board: { ...state.board, ...action.board } };
+    case 'setBoard': {
+      const board = { ...state.board, ...action.board };
+      board.boats = Math.max(0, Math.min(MAX_BOATS, Math.round(board.boats) || 0));
+      return { ...state, board };
+    }
     case 'setBuildings': {
       const { civ, era } = action.buildings;
       if (civ != null && !buildingIn(state.block, civ)) return state;

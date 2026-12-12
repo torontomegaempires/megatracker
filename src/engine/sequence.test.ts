@@ -3,7 +3,7 @@ import type { BlockId } from '../data';
 import { rulesFor } from '../data';
 import type { GameState } from './game';
 import { loadTurns, newGame, reducer } from './game';
-import { MOVE_LAST_ADVANCES, movementOrder, movesLast, taxDue, taxRates } from './sequence';
+import { expansionDefault, MOVE_LAST_ADVANCES, movementOrder, movesLast, taxDue, taxRates } from './sequence';
 
 const game = (block: BlockId, { cities = 4, tokens = 30, treasury = 0, owned = [] as string[] } = {}): GameState => {
   const g = newGame(block, 5);
@@ -95,6 +95,60 @@ describe('census', () => {
       taxed: { turn: 3, amount: 8 },
       census: null,
     });
+  });
+});
+
+describe('population expansion', () => {
+  const start = (tokens: number, treasury = 0) => {
+    let g = newGame('west', 7);
+    g = reducer(g, { type: 'setBoard', board: { tokens } });
+    return reducer(g, { type: 'setTreasury', treasury });
+  };
+
+  it('starts a game with 1 token on the map and doubles it', () => {
+    const g = newGame('west', 7);
+    expect(g.board.tokens).toBe(1);
+    expect(expansionDefault(g)).toBe(1);
+  });
+
+  it('suggests what stock has left after tax when it can’t double', () => {
+    // 30 on the map, 15 in treasury: 10 left in stock.
+    expect(expansionDefault(start(30, 15))).toBe(10);
+    expect(expansionDefault(start(12, 5))).toBe(12);
+  });
+
+  it('adds from stock, replaces a second expansion and undoes it', () => {
+    let g = reducer(start(12, 5), { type: 'expand', added: 12 });
+    expect(g.board.tokens).toBe(24);
+    expect(g.expanded).toEqual({ turn: 1, added: 12 });
+    expect(expansionDefault(g)).toBe(12);
+    g = reducer(g, { type: 'expand', added: 8 });
+    expect(g.board.tokens).toBe(20);
+    g = reducer(g, { type: 'undoExpand' });
+    expect(g.board.tokens).toBe(12);
+    expect(g.expanded).toBeNull();
+  });
+
+  it('never takes more than stock holds', () => {
+    const g = reducer(start(30, 15), { type: 'expand', added: 30 });
+    expect(g.board.tokens).toBe(40);
+  });
+
+  it('forgets an expansion from a later turn when the turn is corrected back, and loads a saved one', () => {
+    let g = reducer(start(4), { type: 'setTurn', turn: 3 });
+    g = reducer(g, { type: 'expand', added: 4 });
+    expect(reducer(g, { type: 'setTurn', turn: 2 }).expanded).toBeNull();
+    expect(loadTurns({ turn: 3, expanded: { turn: 3, added: 4 } }).expanded).toEqual({ turn: 3, added: 4 });
+    expect(loadTurns({ turn: 2, expanded: { turn: 3, added: 4 } }).expanded).toBeNull();
+  });
+});
+
+describe('boats', () => {
+  it('starts at 0 and stays within 0 to 4', () => {
+    const g = newGame('west', 7);
+    expect(g.board.boats).toBe(0);
+    expect(reducer(g, { type: 'setBoard', board: { boats: 9 } }).board.boats).toBe(4);
+    expect(reducer(g, { type: 'setBoard', board: { boats: -1 } }).board.boats).toBe(0);
   });
 });
 

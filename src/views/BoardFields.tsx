@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { rulesFor } from '../data';
-import { MAX_TURN, staleValues, TOKEN_POOL } from '../engine/game';
+import { MAX_BOATS, staleValues, TOKEN_POOL } from '../engine/game';
 import { mapFromStock, potentialCities, tokenCount } from '../engine/selectors';
-import { BASE_TAX_RATE, taxDue, taxRates } from '../engine/sequence';
+import { BASE_TAX_RATE, expansionDefault, taxDue, taxRates } from '../engine/sequence';
 import type { SharedAstMode } from '../engine/standings';
-import { AST_MAX, AST_START, checkpointScore, LATE_IRON_AGE_POSITION, MAX_CITIES, nextAgeChecks } from '../engine/standings';
+import { AST_MAX, AST_START, checkpointScore, MAX_CITIES, nextAgeChecks } from '../engine/standings';
 import { Sheet } from '../components/Sheet';
 import { Segmented, Stepper } from '../components/ui';
 import { useShared } from '../state/shared';
@@ -64,6 +64,22 @@ export function PopulationField() {
   );
 }
 
+/** Boats on the map, 0 to 4. */
+export function BoatsField() {
+  const { game, dispatch } = useGame();
+  return (
+    <div className="field stack">
+      <label>Boats</label>
+      <Segmented
+        label="Boats"
+        value={game.board.boats}
+        options={Array.from({ length: MAX_BOATS + 1 }, (_, n) => ({ value: n, label: String(n) }))}
+        onChange={(boats) => dispatch({ type: 'setBoard', board: { boats } })}
+      />
+    </div>
+  );
+}
+
 export function TreasuryField() {
   const { game, dispatch } = useGame();
   const doubler = rulesFor(game.block).treasuryDoubler;
@@ -81,26 +97,6 @@ export function TreasuryField() {
         min={0}
         max={TOKEN_POOL}
         onChange={(treasury) => dispatch({ type: 'setTreasury', treasury })}
-      />
-    </div>
-  );
-}
-
-export function AstPositionField() {
-  const { game, dispatch } = useGame();
-  return (
-    <div className="field">
-      <label htmlFor="ast-position">
-        A.S.T. position
-        <span className="hint">Your succession marker’s space: 1 at the start, {LATE_IRON_AGE_POSITION} for the Late Iron Age.</span>
-      </label>
-      <Stepper
-        label="A.S.T. position"
-        editable
-        value={game.board.astPosition}
-        min={AST_START}
-        max={AST_MAX}
-        onChange={(astPosition) => dispatch({ type: 'setBoard', board: { astPosition } })}
       />
     </div>
   );
@@ -145,20 +141,6 @@ export function BoardStrip({ onOpen }: { onOpen: () => void }) {
         </span>
       ))}
     </button>
-  );
-}
-
-/** The turn this phone is on, to correct a slip: ending a turn is what normally moves it. */
-export function TurnField() {
-  const { game, dispatch } = useGame();
-  return (
-    <div className="field">
-      <label>
-        Turn
-        <span className="hint">Moves on when you end your turn. Change it to fix a mistake.</span>
-      </label>
-      <Stepper label="turn" editable value={game.turn} min={1} max={MAX_TURN} onChange={(turn) => dispatch({ type: 'setTurn', turn })} />
-    </div>
   );
 }
 
@@ -217,6 +199,55 @@ function TaxRow() {
   );
 }
 
+/**
+ * Population Expansion: tokens from stock onto the map, doubling them as far as stock allows
+ * unless you change the number. Offered once a turn; it can be undone, or skipped.
+ */
+function ExpandRow() {
+  const { game, dispatch } = useGame();
+  const done = game.expanded?.turn === game.turn ? game.expanded : null;
+  const suggested = expansionDefault(game);
+  const [draft, setDraft] = useState<number | null>(null);
+  const added = draft ?? suggested;
+  if (done) {
+    return (
+      <div className="field turn-row is-done">
+        <label>
+          Population expanded
+          <span className="hint num">{done.added} from stock onto the map</span>
+        </label>
+        <button type="button" className="btn btn-quiet" onClick={() => dispatch({ type: 'undoExpand' })}>
+          Undo
+        </button>
+      </div>
+    );
+  }
+  const onMap = game.board.tokens;
+  return (
+    <div className="field stack turn-row">
+      <label>
+        Expand population
+        <span className="hint num">
+          {suggested === onMap ? `Doubles your ${onMap} on the map` : `Stock has ${suggested} left to add to your ${onMap}`}
+        </span>
+      </label>
+      <div className="turn-row-main">
+        <Stepper editable label="tokens to add" value={added} min={0} max={tokenCount(game).stock} onChange={setDraft} />
+        <button
+          type="button"
+          className="btn"
+          onClick={() => {
+            dispatch({ type: 'expand', added });
+            setDraft(null);
+          }}
+        >
+          Add {added}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /** The census in Population Expansion: population on the map, which sets the order of movement. */
 function CensusRow() {
   const { game, dispatch } = useGame();
@@ -269,11 +300,12 @@ function CensusRow() {
   );
 }
 
-/** What the start of this turn asks for: tax, then the census. Both optional. */
+/** What the start of this turn asks for: tax, expansion, then the census. All optional. */
 export function ThisTurn() {
   return (
     <>
       <TaxRow />
+      <ExpandRow />
       <CensusRow />
     </>
   );
@@ -288,26 +320,26 @@ export function EndTurnButton({ onClick, primary = false }: { onClick: () => voi
   );
 }
 
-export function BoardSheet({ onClose, onEndTurn }: { onClose: () => void; onEndTurn: () => void }) {
+export function BoardSheet({ onClose }: { onClose: () => void }) {
   const { game } = useGame();
   const unsupported = potentialCities(game).lacking;
   return (
-    <Sheet title="Your board" subtitle={`Turn ${game.turn}`} onClose={onClose} footer={<EndTurnButton primary onClick={onEndTurn} />}>
+    <Sheet title="Your board" subtitle={`Turn ${game.turn}`} onClose={onClose}>
       <div className="section">
         <h3>This turn</h3>
         <ThisTurn />
       </div>
       <div className="section">
-        <TurnField />
+        <h3>Adjust board</h3>
         <CitiesField />
         <PopulationField />
         {unsupported && <p className="bad field-problem">You don't have enough population to support your cities.</p>}
         <TreasuryField />
-        <AstPositionField />
+        <BoatsField />
+        <p className="muted" style={{ fontSize: 13 }}>
+          Change these whenever they change on the table. End your turn from the Game tab.
+        </p>
       </div>
-      <p className="muted" style={{ fontSize: 13 }}>
-        Change these whenever they change on the table. Taxes move tokens from stock to treasury, and paying from treasury puts them back.
-      </p>
     </Sheet>
   );
 }
