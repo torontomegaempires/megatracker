@@ -67,7 +67,7 @@ function EraButton({ onClick }: { onClick: () => void }) {
   );
 }
 
-type Overlay = null | { kind: 'nation' } | { kind: 'era' } | { kind: 'menu' } | { kind: 'about' } | { kind: 'feedback' } | { kind: 'advance'; name: string } | { kind: 'calamity'; name: string } | { kind: 'resolve' } | { kind: 'board' } | { kind: 'endTurn' };
+type Overlay = null | { kind: 'nation' } | { kind: 'era' } | { kind: 'menu' } | { kind: 'about' } | { kind: 'feedback' } | { kind: 'advance'; name: string } | { kind: 'calamity'; name: string } | { kind: 'resolve' } | { kind: 'board'; focus?: 'build' } | { kind: 'endTurn' };
 
 export function GameScreen({
   joinCode,
@@ -136,7 +136,7 @@ export function GameScreen({
             }}
           />
         )}
-        {tab === 'cities' && <CitiesView onPurchase={() => setTab('advances')} />}
+        {tab === 'cities' && <CitiesView onPurchase={() => setTab('advances')} onBuild={() => setOverlay({ kind: 'board', focus: 'build' })} />}
         {tab === 'trade' && <TradeView focusHand={focusHand} onFocused={clearFocusHand} />}
         {tab === 'calamities' && <CalamitiesView onOpen={(name) => setOverlay({ kind: 'calamity', name })} />}
         {tab === 'game' && <SharedGameView onEndTurn={() => setOverlay({ kind: 'endTurn' })} joinCode={joinCode} onJoinHandled={onJoinHandled} signIn={signIn} onSignInHandled={onSignInHandled} />}
@@ -164,7 +164,7 @@ export function GameScreen({
         <CalamitySheet name={overlay.name} onClose={close} onOpenAdvance={(name) => setOverlay({ kind: 'advance', name })} />
       )}
       {overlay?.kind === 'resolve' && <ResolveSheet onClose={close} />}
-      {overlay?.kind === 'board' && <BoardSheet onClose={close} />}
+      {overlay?.kind === 'board' && <BoardSheet onClose={close} focus={overlay.focus} />}
       {overlay?.kind === 'endTurn' && <EndTurnSheet onClose={close} />}
       {overlay?.kind === 'nation' && <NationSheet onClose={close} />}
       {overlay?.kind === 'era' && <EraSheet onClose={close} />}

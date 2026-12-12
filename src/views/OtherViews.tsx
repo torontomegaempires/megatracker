@@ -21,7 +21,7 @@ function BoardInputs() {
 
 // ----------------------------------------------------------------- cities
 
-export function CitiesView({ onPurchase }: { onPurchase: () => void }) {
+export function CitiesView({ onPurchase, onBuild }: { onPurchase: () => void; onBuild: () => void }) {
   const { game } = useGame();
   const est = potentialCities(game);
   const mods = cityModifiers(game);
@@ -48,6 +48,9 @@ export function CitiesView({ onPurchase }: { onPurchase: () => void }) {
         <p className="muted" style={{ fontSize: 13, textAlign: 'center' }}>
           {mods.length ? `Includes ${mods.join(', ')}.` : 'No owned Advances change this.'} Assumes tokens are where you need them.
         </p>
+        <button type="button" className="btn btn-block" onClick={onBuild}>
+          {game.built?.turn === game.turn ? 'Cities built this turn' : 'Build cities'}
+        </button>
       </div>
       {buildingsOn(game) && <BuildingsView onPurchase={onPurchase} />}
     </>
