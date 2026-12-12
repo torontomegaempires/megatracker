@@ -530,6 +530,49 @@ export function astStatus(state: GameState): AstStatus | null {
 
 export type CityEstimate = { lacking: true } | { lacking: false; build: number; spare: number };
 
+/** Population tokens a city needs: 6 on a city site, 12 in the wilderness, in every edition. */
+export const CITY_SITE_TOKENS = 6;
+export const WILDERNESS_TOKENS = 12;
+/** The most cities a player can have on the map. */
+export const CITY_LIMIT = 9;
+
+export interface CityCost {
+  /** Tokens for each city on a city site, and in the wilderness. */
+  perSite: number;
+  perWilderness: number;
+  /** Tokens for every city in this build. */
+  total: number;
+  /** The most of `total` the player may pay from treasury, and which Advances allow it. */
+  maxFromTreasury: number;
+  treasuryBy: string[];
+}
+
+/**
+ * What building cities costs: Paddy Field Farming adds a token to each city. Architecture lets
+ * up to half of one city's tokens come from treasury, once a turn; Temple Construction and
+ * Standardization let 1 token of each city come from treasury.
+ */
+export function cityCost(state: GameState, sites: number, wilderness: number): CityCost {
+  const has = (n: string) => owns(state, n);
+  const extra = has('Paddy Field Farming') ? 1 : 0;
+  const perSite = CITY_SITE_TOKENS + extra;
+  const perWilderness = WILDERNESS_TOKENS + extra;
+  const count = sites + wilderness;
+  const total = sites * perSite + wilderness * perWilderness;
+  const treasuryBy: string[] = [];
+  let max = 0;
+  if (has('Architecture')) {
+    treasuryBy.push('Architecture');
+    if (count > 0) max += Math.floor((wilderness > 0 ? perWilderness : perSite) / 2);
+  }
+  for (const n of ['Temple Construction', 'Standardization']) {
+    if (!has(n)) continue;
+    treasuryBy.push(n);
+    max += count;
+  }
+  return { perSite, perWilderness, total, maxFromTreasury: Math.min(total, max), treasuryBy };
+}
+
 export function potentialCities(state: GameState): CityEstimate {
   const { cities, tokens } = state.board;
   const has = (n: string) => owns(state, n);

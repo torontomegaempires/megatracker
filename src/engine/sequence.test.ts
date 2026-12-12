@@ -3,6 +3,7 @@ import type { BlockId } from '../data';
 import { rulesFor } from '../data';
 import type { GameState } from './game';
 import { loadTurns, newGame, reducer } from './game';
+import { cityCost } from './selectors';
 import { expansionDefault, MOVE_LAST_ADVANCES, movementOrder, movesLast, taxDue, taxRates, turnStep } from './sequence';
 
 const game = (block: BlockId, { cities = 4, tokens = 30, treasury = 0, owned = [] as string[] } = {}): GameState => {
@@ -149,6 +150,55 @@ describe('boats', () => {
     expect(g.board.boats).toBe(0);
     expect(reducer(g, { type: 'setBoard', board: { boats: 9 } }).board.boats).toBe(4);
     expect(reducer(g, { type: 'setBoard', board: { boats: -1 } }).board.boats).toBe(0);
+  });
+});
+
+describe('city construction', () => {
+  it('costs 6 on a city site and 12 in the wilderness, one more each with Paddy Field Farming', () => {
+    expect(cityCost(game('west'), 2, 1)).toMatchObject({ perSite: 6, perWilderness: 12, total: 24, maxFromTreasury: 0, treasuryBy: [] });
+    expect(cityCost(game('fareast', { owned: ['Paddy Field Farming'] }), 1, 1)).toMatchObject({ perSite: 7, perWilderness: 13, total: 20 });
+  });
+
+  it('lets treasury pay half of one city with Architecture, and 1 a city with Temple Construction or Standardization', () => {
+    expect(cityCost(game('west', { owned: ['Architecture'] }), 2, 0).maxFromTreasury).toBe(3);
+    expect(cityCost(game('west', { owned: ['Architecture'] }), 1, 1).maxFromTreasury).toBe(6);
+    expect(cityCost(game('west', { owned: ['Architecture'] }), 0, 0).maxFromTreasury).toBe(0);
+    const fe = cityCost(game('fareast', { owned: ['Temple Construction', 'Standardization'] }), 3, 0);
+    expect(fe).toMatchObject({ maxFromTreasury: 6, treasuryBy: ['Temple Construction', 'Standardization'] });
+  });
+
+  it('adds cities and sends their tokens from the map and treasury back to stock', () => {
+    const g = reducer(game('west', { cities: 2, tokens: 30, treasury: 5, owned: ['Architecture'] }), { type: 'buildCities', sites: 2, wilderness: 1, fromTreasury: 3 });
+    expect(g.board).toMatchObject({ cities: 5, tokens: 9 });
+    expect(g.funding.treasury).toBe(2);
+    expect(g.built).toEqual({ turn: 1, sites: 2, wilderness: 1, tokens: 21, treasury: 3 });
+  });
+
+  it('pays no more from treasury than allowed or held', () => {
+    const g = reducer(game('west', { cities: 0, tokens: 30, treasury: 1, owned: ['Architecture'] }), { type: 'buildCities', sites: 1, wilderness: 0, fromTreasury: 9 });
+    expect(g.funding.treasury).toBe(0);
+    expect(g.board.tokens).toBe(25);
+  });
+
+  it('refuses a build the map can’t pay for or that passes 9 cities', () => {
+    const short = game('west', { cities: 0, tokens: 10 });
+    expect(reducer(short, { type: 'buildCities', sites: 0, wilderness: 1, fromTreasury: 0 })).toBe(short);
+    const full = game('west', { cities: 8, tokens: 40 });
+    expect(reducer(full, { type: 'buildCities', sites: 2, wilderness: 0, fromTreasury: 0 })).toBe(full);
+  });
+
+  it('replaces a second build this turn, undoes it, and forgets a later turn’s build when the turn is corrected', () => {
+    let g = game('west', { cities: 1, tokens: 30, treasury: 4 });
+    g = reducer(g, { type: 'buildCities', sites: 2, wilderness: 0, fromTreasury: 0 });
+    g = reducer(g, { type: 'buildCities', sites: 1, wilderness: 0, fromTreasury: 0 });
+    expect(g.board).toMatchObject({ cities: 2, tokens: 24 });
+    g = reducer(g, { type: 'undoBuild' });
+    expect(g.board).toMatchObject({ cities: 1, tokens: 30 });
+    expect(g.built).toBeNull();
+    let later = reducer(game('west', { cities: 1, tokens: 30 }), { type: 'setTurn', turn: 3 });
+    later = reducer(later, { type: 'buildCities', sites: 1, wilderness: 0, fromTreasury: 0 });
+    expect(reducer(later, { type: 'setTurn', turn: 2 }).built).toBeNull();
+    expect(loadTurns({ turn: 3, built: later.built }).built).toEqual(later.built);
   });
 });
 

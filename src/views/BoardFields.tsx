@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { buildingById, rulesFor } from '../data';
 import { MAX_BOATS, staleValues, TOKEN_POOL } from '../engine/game';
-import { mapFromStock, potentialCities, tokenCount } from '../engine/selectors';
+import { CITY_LIMIT, cityCost, mapFromStock, potentialCities, tokenCount } from '../engine/selectors';
 import { BASE_TAX_RATE, expansionDefault, taxDue, taxRates } from '../engine/sequence';
 import type { SharedAstMode } from '../engine/standings';
 import { astMove, checkpointScore, MAX_CITIES } from '../engine/standings';
@@ -300,13 +300,101 @@ function CensusRow() {
   );
 }
 
-/** What the start of this turn asks for: tax, expansion, then the census. All optional. */
-export function ThisTurn() {
+/**
+ * City Construction: cities on city sites (6 tokens) and in the wilderness (12), with the tokens
+ * Advances let come from treasury. Offered once a turn; it can be undone, or skipped.
+ */
+function BuildRow({ focus = false }: { focus?: boolean }) {
+  const { game, dispatch } = useGame();
+  const done = game.built?.turn === game.turn ? game.built : null;
+  const [sites, setSites] = useState(0);
+  const [wilderness, setWilderness] = useState(0);
+  const [fromTreasury, setFromTreasury] = useState<number | null>(null);
+  const scrollTo = (el: HTMLDivElement | null) => {
+    if (focus && el) el.scrollIntoView({ block: 'center' });
+  };
+  if (done) {
+    const n = done.sites + done.wilderness;
+    return (
+      <div className="field turn-row is-done" ref={scrollTo}>
+        <label>
+          {n === 1 ? 'City built' : `${n} cities built`}
+          <span className="hint num">
+            {done.tokens} from the map{done.treasury > 0 && `, ${done.treasury} from treasury`} back to stock
+          </span>
+        </label>
+        <button type="button" className="btn btn-quiet" onClick={() => dispatch({ type: 'undoBuild' })}>
+          Undo
+        </button>
+      </div>
+    );
+  }
+  const count = sites + wilderness;
+  const cost = cityCost(game, sites, wilderness);
+  const maxTreasury = Math.min(cost.maxFromTreasury, game.funding.treasury);
+  const treasury = Math.min(fromTreasury ?? 0, maxTreasury);
+  const fromMap = cost.total - treasury;
+  const room = CITY_LIMIT - game.board.cities;
+  const short = fromMap - game.board.tokens;
+  const est = potentialCities(game);
+  const problem =
+    count > room
+      ? `You have ${game.board.cities} of ${CITY_LIMIT} cities: room for ${room} more.`
+      : short > 0
+        ? `That takes ${fromMap} tokens from the map, ${short} more than you have there.`
+        : null;
+  return (
+    <div className="field stack turn-row" ref={scrollTo}>
+      <label>
+        Build cities
+        <span className="hint num">
+          {cost.perSite} tokens on a city site, {cost.perWilderness} in the wilderness
+          {!est.lacking && ` · ${est.build} at most on sites`}
+        </span>
+      </label>
+      <div className="turn-row-main">
+        <span className="turn-row-label">On city sites</span>
+        <Stepper label="cities on city sites" value={sites} min={0} max={Math.max(0, room - wilderness)} onChange={setSites} />
+      </div>
+      <div className="turn-row-main">
+        <span className="turn-row-label">In the wilderness</span>
+        <Stepper label="cities in the wilderness" value={wilderness} min={0} max={Math.max(0, room - sites)} onChange={setWilderness} />
+      </div>
+      {cost.treasuryBy.length > 0 && count > 0 && (
+        <div className="turn-row-main">
+          <span className="turn-row-label">
+            From treasury
+            <span className="hint">{cost.treasuryBy.join(', ')}</span>
+          </span>
+          <Stepper label="tokens from treasury" value={treasury} min={0} max={maxTreasury} onChange={setFromTreasury} />
+        </div>
+      )}
+      {problem && <p className="bad field-problem">{problem}</p>}
+      <button
+        type="button"
+        className="btn"
+        disabled={count === 0 || !!problem}
+        onClick={() => {
+          dispatch({ type: 'buildCities', sites, wilderness, fromTreasury: treasury });
+          setSites(0);
+          setWilderness(0);
+          setFromTreasury(null);
+        }}
+      >
+        {count === 0 ? 'Build' : `Build ${count} · ${fromMap} from the map${treasury ? `, ${treasury} from treasury` : ''}`}
+      </button>
+    </div>
+  );
+}
+
+/** What this turn asks for, in the order the turn goes: tax, expansion, census, cities. All optional. */
+export function ThisTurn({ focus }: { focus?: 'build' }) {
   return (
     <>
       <TaxRow />
       <ExpandRow />
       <CensusRow />
+      <BuildRow focus={focus === 'build'} />
     </>
   );
 }
@@ -320,14 +408,14 @@ export function EndTurnButton({ onClick, primary = false }: { onClick: () => voi
   );
 }
 
-export function BoardSheet({ onClose }: { onClose: () => void }) {
+export function BoardSheet({ onClose, focus }: { onClose: () => void; focus?: 'build' }) {
   const { game } = useGame();
   const unsupported = potentialCities(game).lacking;
   return (
     <Sheet title="Your board" subtitle={`Turn ${game.turn}`} onClose={onClose}>
       <div className="section">
         <h3>This turn</h3>
-        <ThisTurn />
+        <ThisTurn focus={focus} />
       </div>
       <div className="section">
         <h3>Adjust board</h3>
