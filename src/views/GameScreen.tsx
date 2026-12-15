@@ -356,7 +356,10 @@ function AboutSheet({ onClose, onFeedback }: { onClose: () => void; onFeedback: 
             <GitHubIcon /> torontomegaempires/megatracker
           </a>
         </p>
-        <p className="muted">Your game is saved on this device only.</p>
+        <p className="muted">
+          Your game is saved on this device. In a shared game, your name, nation and progress also go to Mega
+          Games so the table can see them, and a game recorded in a group stays on its Mega Games page.
+        </p>
         <p className="muted">
           Version {APP_VERSION} · build {APP_COMMIT} · {new Date(APP_BUILT_AT).toLocaleDateString()}
         </p>
