@@ -23,6 +23,7 @@ The live version shows in the app (Menu, and About) and at `/version.json` on th
 
 ### Changed
 
+- About no longer says your game is saved on this device only: in a shared game, your name, nation and progress also go to Mega Games.
 - Counting population "In stock" (it was "In reserve") now leaves your treasury out, so the map count stays right when you hold treasury.
 
 ## [0.15.0] - 2026-12-07
