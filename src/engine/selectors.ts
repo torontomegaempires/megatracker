@@ -536,6 +536,27 @@ export const WILDERNESS_TOKENS = 12;
 /** The most cities a player can have on the map. */
 export const CITY_LIMIT = 9;
 
+export interface CitySupport {
+  /** Population tokens each city needs on the map, and how many cities need none. */
+  rate: number;
+  free: number;
+  needed: number;
+  /** How many more tokens the map needs; 0 when every city is supported. */
+  short: number;
+}
+
+/**
+ * City support: 2 tokens on the map for each city, 3 with Cultural Ascendancy. School of
+ * Principle lets 2 cities go without.
+ */
+export function citySupport(state: GameState): CitySupport {
+  const we = rulesFor(state.block).rules === 'we';
+  const rate = we && owns(state, 'Cultural Ascendancy') ? 3 : 2;
+  const free = !we && owns(state, 'School of Principle') ? 2 : 0;
+  const needed = rate * Math.max(0, state.board.cities - free);
+  return { rate, free, needed, short: Math.max(0, needed - state.board.tokens) };
+}
+
 export interface CityCost {
   /** Tokens for each city on a city site, and in the wilderness. */
   perSite: number;
@@ -576,19 +597,16 @@ export function cityCost(state: GameState, sites: number, wilderness: number): C
 export function potentialCities(state: GameState): CityEstimate {
   const { cities, tokens } = state.board;
   const has = (n: string) => owns(state, n);
+  const { rate: support, free: freeSupport, needed, short } = citySupport(state);
+  if (short > 0) return { lacking: true };
   if (rulesFor(state.block).rules === 'we') {
     const arch = has('Architecture') ? 3 : 0;
-    const support = has('Cultural Ascendancy') ? 3 : 2;
-    const surplus = tokens - cities * support;
-    if (surplus < 0) return { lacking: true };
+    const surplus = tokens - needed;
     const build = Math.max(0, Math.min(9 - cities, Math.floor((surplus + arch) / (6 + support))));
     const spare = surplus + (build > 0 ? arch : 0) - (6 + support) * build;
     return { lacking: false, build, spare };
   }
-  const support = 2;
-  const freeSupport = has('School of Principle') ? 2 : 0;
-  let available = tokens - support * Math.max(0, cities - freeSupport);
-  if (available < 0) return { lacking: true };
+  let available = tokens - needed;
   let build = 0;
   let cityCost = 6 + (has('Paddy Field Farming') ? 1 : 0) - (has('Standardization') ? 1 : 0) - (has('Temple Construction') ? 1 : 0);
   while (available >= cityCost && cities + build < freeSupport) {

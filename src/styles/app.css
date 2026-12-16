@@ -581,6 +581,10 @@ p {
   width: 100%;
 }
 
+.turn-row .hint.bad {
+  color: var(--bad);
+}
+
 .turn-row-label {
   display: flex;
   flex-direction: column;

@@ -3,7 +3,7 @@ import type { BlockId } from '../data';
 import { rulesFor } from '../data';
 import type { GameState } from './game';
 import { loadTurns, newGame, reducer } from './game';
-import { cityCost } from './selectors';
+import { cityCost, citySupport } from './selectors';
 import { expansionDefault, MOVE_LAST_ADVANCES, movementOrder, movesLast, taxDue, taxRates, turnStep } from './sequence';
 
 const game = (block: BlockId, { cities = 4, tokens = 30, treasury = 0, owned = [] as string[] } = {}): GameState => {
@@ -199,6 +199,33 @@ describe('city construction', () => {
     later = reducer(later, { type: 'buildCities', sites: 1, wilderness: 0, fromTreasury: 0 });
     expect(reducer(later, { type: 'setTurn', turn: 2 }).built).toBeNull();
     expect(loadTurns({ turn: 3, built: later.built }).built).toEqual(later.built);
+  });
+});
+
+describe('city support', () => {
+  it('needs 2 tokens a city, 3 with Cultural Ascendancy, and none for 2 cities with School of Principle', () => {
+    expect(citySupport(game('west', { cities: 4, tokens: 5 }))).toEqual({ rate: 2, free: 0, needed: 8, short: 3 });
+    expect(citySupport(game('west', { cities: 2, tokens: 6, owned: ['Cultural Ascendancy'] }))).toMatchObject({ rate: 3, short: 0 });
+    expect(citySupport(game('fareast', { cities: 3, tokens: 1, owned: ['School of Principle'] }))).toMatchObject({ free: 2, needed: 2, short: 1 });
+  });
+
+  it('turns a city into tokens from stock until the rest are supported, and undoes it', () => {
+    let g = game('west', { cities: 4, tokens: 4 });
+    g = reducer(g, { type: 'reduceCity', tokens: 1 });
+    expect(g.board).toMatchObject({ cities: 3, tokens: 5 });
+    g = reducer(g, { type: 'reduceCity', tokens: 2 });
+    expect(g.board).toMatchObject({ cities: 2, tokens: 7 });
+    expect(g.reduced).toEqual({ turn: 1, cities: 2, tokens: 3 });
+    expect(reducer(g, { type: 'reduceCity', tokens: 2 })).toBe(g);
+    const back = reducer(g, { type: 'undoReduce' });
+    expect(back.board).toMatchObject({ cities: 4, tokens: 4 });
+    expect(back.reduced).toBeNull();
+    expect(loadTurns({ turn: 1, reduced: g.reduced }).reduced).toEqual(g.reduced);
+  });
+
+  it('places no more than the stock holds', () => {
+    const g = reducer(game('west', { cities: 2, tokens: 1, treasury: 53 }), { type: 'reduceCity', tokens: 5 });
+    expect(g.board).toMatchObject({ cities: 1, tokens: 2 });
   });
 });
 
