@@ -1,6 +1,6 @@
 import type { BlockId, Credits, Era, ExtraCredit } from '../data';
 import { BLOCKS, buildingIn, COLORS, ERAS, rulesFor } from '../data';
-import { buildingsOn, CITY_LIMIT, cityCost, freePickMatches } from './selectors';
+import { buildingsOn, CITY_LIMIT, cityCost, citySupport, freePickMatches, tokenCount } from './selectors';
 import { reviewSpend, suggestSpend, type Spend } from './spend';
 
 export type FilterId = 'unowned' | 'affordable' | 'almostAffordable' | 'goal' | 'owned' | 'all';
@@ -115,6 +115,8 @@ export interface GameState {
   census: { turn: number; count: number } | null;
   /** Cities built this turn, and the tokens they took from the map and from treasury. */
   built: { turn: number; sites: number; wilderness: number; tokens: number; treasury: number } | null;
+  /** Cities reduced for lack of support this turn, and the tokens they left on the map. */
+  reduced: { turn: number; cities: number; tokens: number } | null;
   /**
    * In a shared game, this turn ended and waiting for the rest of the table: the marker's space
    * and score to record when the turn moves on. Undone until then.
@@ -271,9 +273,10 @@ export function loadTurns(saved: {
   expanded?: unknown;
   census?: unknown;
   built?: unknown;
+  reduced?: unknown;
   ended?: unknown;
   movedOn?: unknown;
-}): Pick<GameState, 'turn' | 'setOn' | 'turns' | 'taxed' | 'expanded' | 'census' | 'built' | 'ended' | 'movedOn'> {
+}): Pick<GameState, 'turn' | 'setOn' | 'turns' | 'taxed' | 'expanded' | 'census' | 'built' | 'reduced' | 'ended' | 'movedOn'> {
   const turn = turnNumber(saved.turn, 1);
   const on = (saved.setOn ?? {}) as Partial<Record<keyof SetOn, unknown>>;
   const setOn: SetOn = {
@@ -317,6 +320,12 @@ export function loadTurns(saved: {
           return { turn: t, sites, wilderness, tokens, treasury };
         })()
       : null;
+  const r = (saved.reduced ?? {}) as Record<string, unknown>;
+  const rt = num(r.turn), rc = num(r.cities), rk = num(r.tokens);
+  const reduced =
+    rt !== null && rt >= 1 && rt <= turn && rc !== null && rc >= 1 && rk !== null && rk >= 0
+      ? { turn: Math.round(rt), cities: Math.round(rc), tokens: Math.round(rk) }
+      : null;
   return {
     turn,
     setOn,
@@ -325,6 +334,7 @@ export function loadTurns(saved: {
     expanded: expanded && { turn: expanded.turn, added: Math.min(TOKEN_POOL, expanded.n) },
     census: census && { turn: census.turn, count: Math.min(TOKEN_POOL, census.n) },
     built,
+    reduced,
     ended,
     movedOn: moved !== null && moved >= 1 ? Math.min(turn, Math.round(moved)) : null,
   };
@@ -429,6 +439,7 @@ export function newGame(block: BlockId, playerCount: number, buildings = false, 
     expanded: null,
     census: null,
     built: null,
+    reduced: null,
     ended: null,
     movedOn: null,
   };
@@ -482,6 +493,10 @@ export type Action =
   | { type: 'buildCities'; sites: number; wilderness: number; fromTreasury: number }
   /** Takes back this turn's cities. */
   | { type: 'undoBuild' }
+  /** City support: one city becomes `tokens` population from stock (up to its area's limit). */
+  | { type: 'reduceCity'; tokens: number }
+  /** Puts back the cities reduced this turn. */
+  | { type: 'undoReduce' }
   /** Population Expansion: `added` tokens from stock onto the map, once per turn. */
   | { type: 'expand'; added: number }
   /** Takes back this turn's expansion. */
@@ -640,6 +655,26 @@ function apply(state: GameState, action: Action): GameState {
     }
     case 'undoBuild':
       return unbuild(state);
+    case 'reduceCity': {
+      if (state.board.cities < 1 || citySupport(state).short === 0) return state;
+      const tokens = Math.max(0, Math.min(Math.round(action.tokens), tokenCount(state).stock));
+      const before = state.reduced?.turn === state.turn ? state.reduced : { cities: 0, tokens: 0 };
+      return {
+        ...state,
+        board: { ...state.board, cities: state.board.cities - 1, tokens: state.board.tokens + tokens },
+        reduced: { turn: state.turn, cities: before.cities + 1, tokens: before.tokens + tokens },
+        setOn: { ...state.setOn, cities: state.turn, tokens: state.turn },
+      };
+    }
+    case 'undoReduce': {
+      const r = state.reduced;
+      if (!r || r.turn !== state.turn) return state;
+      return {
+        ...state,
+        board: { ...state.board, cities: Math.min(CITY_LIMIT, state.board.cities + r.cities), tokens: Math.max(0, state.board.tokens - r.tokens) },
+        reduced: null,
+      };
+    }
     case 'expand': {
       // Tokens come from stock, so no more than stock holds; expanding again replaces the first.
       const back = state.expanded?.turn === state.turn ? state.expanded.added : 0;
@@ -675,6 +710,7 @@ function apply(state: GameState, action: Action): GameState {
         expanded: kept(state.expanded),
         census: kept(state.census),
         built: kept(state.built),
+        reduced: kept(state.reduced),
         ended: state.ended?.turn === turn ? state.ended : null,
         movedOn: state.movedOn === null ? null : Math.min(turn, state.movedOn),
       };

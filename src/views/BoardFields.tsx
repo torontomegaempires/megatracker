@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { buildingById, rulesFor } from '../data';
 import { MAX_BOATS, staleValues, TOKEN_POOL } from '../engine/game';
-import { CITY_LIMIT, cityCost, mapFromStock, potentialCities, tokenCount } from '../engine/selectors';
+import { CITY_LIMIT, cityCost, citySupport, mapFromStock, potentialCities, tokenCount } from '../engine/selectors';
 import { BASE_TAX_RATE, expansionDefault, taxDue, taxRates } from '../engine/sequence';
 import type { SharedAstMode } from '../engine/standings';
 import { astMove, checkpointScore, MAX_CITIES } from '../engine/standings';
@@ -387,7 +387,62 @@ function BuildRow({ focus = false }: { focus?: boolean }) {
   );
 }
 
-/** What this turn asks for, in the order the turn goes: tax, expansion, census, cities. All optional. */
+/**
+ * City support: whether the population on the map supports every city. If it doesn't, cities are
+ * reduced one at a time, each leaving as many tokens from stock as its area can hold.
+ */
+function SupportRow() {
+  const { game, dispatch } = useGame();
+  const [tokens, setTokens] = useState(3);
+  const done = game.reduced?.turn === game.turn ? game.reduced : null;
+  const { needed, short } = citySupport(game);
+  const { stock } = tokenCount(game);
+  const placed = Math.min(tokens, stock);
+  if (!done && game.board.cities === 0) return null;
+  return (
+    <>
+      <div className={`field turn-row${short === 0 ? ' is-done' : ''}`}>
+        <label>
+          City support
+          <span className={`hint num${short > 0 ? ' bad' : ''}`}>
+            {short > 0
+              ? `Your cities need ${needed} on the map and you have ${game.board.tokens}: reduce a city`
+              : needed === 0
+                ? 'Your cities need no support'
+                : `Supported: your cities need ${needed} of your ${game.board.tokens} on the map`}
+          </span>
+        </label>
+      </div>
+      {short > 0 && game.board.cities > 0 && (
+        <div className="field stack turn-row">
+          <div className="turn-row-main">
+            <span className="turn-row-label">
+              Tokens left behind
+              <span className="hint">As many as the city’s area holds</span>
+            </span>
+            <Stepper label="tokens left by the reduced city" value={placed} min={0} max={Math.min(8, stock)} onChange={setTokens} />
+          </div>
+          <button type="button" className="btn" onClick={() => dispatch({ type: 'reduceCity', tokens: placed })}>
+            Reduce 1 city · {placed} from stock onto the map
+          </button>
+        </div>
+      )}
+      {done && (
+        <div className="field turn-row is-done">
+          <label>
+            {done.cities === 1 ? '1 city reduced' : `${done.cities} cities reduced`}
+            <span className="hint num">{done.tokens} from stock onto the map</span>
+          </label>
+          <button type="button" className="btn btn-quiet" onClick={() => dispatch({ type: 'undoReduce' })}>
+            Undo
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** What this turn asks for, in the order the turn goes: tax, expansion, census, cities, support. All optional. */
 export function ThisTurn({ focus }: { focus?: 'build' }) {
   return (
     <>
@@ -395,6 +450,7 @@ export function ThisTurn({ focus }: { focus?: 'build' }) {
       <ExpandRow />
       <CensusRow />
       <BuildRow focus={focus === 'build'} />
+      <SupportRow />
     </>
   );
 }
