@@ -19,10 +19,12 @@ const draft: CreateDraft = {
 };
 
 /** Signs in and has "Mega Games" answer with these fragment parameters. */
-function roundTrip(answer: Record<string, string>, storage = memoryStorage(), opts: { state?: string; later?: number } = {}) {
+function roundTrip(answer: Record<string, string | string[]>, storage = memoryStorage(), opts: { state?: string; later?: number } = {}) {
   const url = new URL(prepareSignIn('https://megagames.example', 'https://megatracker.example/', draft, storage, 1000));
   const state = opts.state ?? url.searchParams.get('state')!;
-  const hash = `#${new URLSearchParams({ mg_state: state, ...answer })}`;
+  const query = new URLSearchParams({ mg_state: state });
+  for (const [k, v] of Object.entries(answer)) for (const x of [v].flat()) query.append(k, x);
+  const hash = `#${query}`;
   return { url, storage, result: readSignInReturn(hash, storage, 1000 + (opts.later ?? 0)) };
 }
 
@@ -36,7 +38,9 @@ describe('signing in to Mega Games to record a game', () => {
 
   it('comes back with the pass, the group and the choices made before leaving', () => {
     const { result, storage } = roundTrip({ mg_grant: 'pass-1', mg_group: 'toronto', mg_group_name: 'Toronto Mega Empires' });
-    expect(result).toEqual({ draft, pass: { grant: 'pass-1', group: { slug: 'toronto', name: 'Toronto Mega Empires' } }, error: null });
+    expect(result).toEqual({ draft, pass: { grant: 'pass-1', group: { slug: 'toronto', name: 'Toronto Mega Empires' }, players: [] }, error: null });
+    const withRoster = roundTrip({ mg_grant: 'p', mg_group: 't', mg_group_name: 'T', mg_player: ['Ann', ' Bo ', 'Ann', ''] }).result;
+    expect(withRoster?.pass?.players).toEqual(['Ann', 'Bo']);
     // The choices are used up, and the pass was never stored.
     expect(storage.data.size).toBe(0);
   });

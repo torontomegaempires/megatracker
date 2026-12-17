@@ -7,6 +7,9 @@ import { CONNECT_ERRORS, CONNECT_FRAGMENT, CONNECT_PATH, CONNECT_QUERY } from '@
 import type { BlockId } from '../data';
 import type { SharedAstMode } from '../engine/standings';
 
+/** The fragment parameter Mega Games repeats for each player on the group's roster (`CONNECT_FRAGMENT.player` in newer clients). */
+const PLAYER_PARAM = 'mg_player';
+const PLAYERS_MAX = 60;
 const PENDING_KEY = 'megatracker:pendingCreate';
 /** How long the create sheet's choices wait for the host to come back from signing in. */
 const PENDING_MAX_AGE = 30 * 60_000;
@@ -40,6 +43,8 @@ interface Pending {
 export interface GroupPass {
   grant: string;
   group: { slug: string; name: string };
+  /** Names on the group's roster, for the host to pick their own player from. May be empty. */
+  players: string[];
 }
 
 /** What came back from Mega Games: the saved choices, and the pass or why there is none. */
@@ -98,9 +103,14 @@ export function readSignInReturn(hash: string, storage: StorageLike | null, now 
   const grant = params.get(CONNECT_FRAGMENT.grant);
   const slug = params.get(CONNECT_FRAGMENT.group);
   const name = params.get(CONNECT_FRAGMENT.groupName);
-  if (grant && slug && name) return { draft: pending.draft, pass: { grant, group: { slug, name } }, error: null };
+  if (grant && slug && name) return { draft: pending.draft, pass: { grant, group: { slug, name }, players: rosterNames(params) }, error: null };
   const error = params.get(CONNECT_FRAGMENT.error);
   return { draft: pending.draft, pass: null, error: error && (CONNECT_ERRORS as readonly string[]).includes(error) ? (error as ConnectError) : 'failed' };
+}
+
+function rosterNames(params: URLSearchParams): string[] {
+  const names = params.getAll(PLAYER_PARAM).map((n) => n.trim().slice(0, 40)).filter(Boolean);
+  return [...new Set(names)].slice(0, PLAYERS_MAX);
 }
 
 /** What to tell the host when Mega Games came back without a pass. */

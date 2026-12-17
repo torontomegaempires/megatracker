@@ -420,6 +420,7 @@ function PlayerFields({
   setNation,
   nations,
   taken,
+  players = [],
 }: {
   name: string;
   nation: string;
@@ -428,6 +429,8 @@ function PlayerFields({
   /** The nations free to pick. */
   nations: SpecialBuilding[];
   taken: string[];
+  /** Names from the host's group to pick from, in place of typing. */
+  players?: string[];
 }) {
   const id = useId();
   const selected = nations.find((n) => n.civ === nation)?.id;
@@ -435,6 +438,15 @@ function PlayerFields({
     <>
       <div className="field stack">
         <label htmlFor={`${id}-name`}>Your name</label>
+        {players.length > 0 && (
+          <div className="chips" role="group" aria-label="Players in your group">
+            {players.map((p) => (
+              <button key={p} type="button" className="chip" aria-pressed={p === name.trim()} onClick={() => setName(p)}>
+                {p}
+              </button>
+            ))}
+          </div>
+        )}
         <input id={`${id}-name`} value={name} maxLength={NAME_MAX} autoComplete="nickname" onChange={(e) => setName(e.target.value)} />
       </div>
       <div className="field stack">
@@ -516,6 +528,7 @@ export function CreateSheet({
         [CONNECT_FRAGMENT.group]: 'toronto',
         [CONNECT_FRAGMENT.groupName]: 'Toronto Mega Empires',
       });
+      for (const p of ['Ann', 'Bo', 'Cy']) answer.append('mg_player', p);
       location.assign(`${returnTo}?${MOCK_SIGNIN_PARAM}=1#${answer}`);
     } else location.assign(url);
   };
@@ -580,12 +593,12 @@ export function CreateSheet({
                 <button type="button" className="btn btn-block" disabled={busy} onClick={signInNow}>
                   Sign in to Mega Games
                 </button>
-                <span className="hint">Sign in to record the result in your group. Without it, the game isn’t recorded in any group.</span>
+                <span className="hint">Sign in to record the result in your group and pick yourself from its players. Without it, the game isn’t recorded in any group.</span>
               </>
             )}
           </div>
         )}
-        <PlayerFields name={name} nation={picked} setName={setName} setNation={setNation} nations={nations} taken={[]} />
+        <PlayerFields name={name} nation={picked} setName={setName} setNation={setNation} nations={nations} taken={[]} players={pass?.players} />
         <div className="field stack">
           <label>A.S.T. for everyone’s era</label>
           <Segmented<SharedAstMode>
