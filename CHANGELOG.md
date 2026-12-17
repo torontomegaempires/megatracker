@@ -10,6 +10,8 @@ The live version shows in the app (Menu, and About) and at `/version.json` on th
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-16
+
 ### Added
 - Your cities, population, treasury and stock show under the credits on every tab. Tap them to open Your board: This turn for what you do each turn, Adjust board to change the numbers. Stock is what's left of your 55 tokens off the map and out of your treasury, and turns red if the counts add up to more than 55. Values you haven't changed since an earlier turn fade, with the turn they were set on (T3), as a reminder to check them.
 - Your board's This turn walks through a turn: collect tax, expand population, boats, build cities, then city support.
