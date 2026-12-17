@@ -528,7 +528,7 @@ export function CreateSheet({
         [CONNECT_FRAGMENT.group]: 'toronto',
         [CONNECT_FRAGMENT.groupName]: 'Toronto Mega Empires',
       });
-      for (const p of ['Ann', 'Bo', 'Cy']) answer.append('mg_player', p);
+      for (const p of ['Ann', 'Bo', 'Cy']) answer.append(CONNECT_FRAGMENT.player, p);
       location.assign(`${returnTo}?${MOCK_SIGNIN_PARAM}=1#${answer}`);
     } else location.assign(url);
   };

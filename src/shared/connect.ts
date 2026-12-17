@@ -3,13 +3,10 @@
 // back with a short-lived, single-use pass for that group. The create sheet's choices wait in this
 // phone's storage across the trip. The pass is never stored: it is used for one create, then dropped.
 import type { ConnectError } from '@torontomegaempires/megagames-client';
-import { CONNECT_ERRORS, CONNECT_FRAGMENT, CONNECT_PATH, CONNECT_QUERY } from '@torontomegaempires/megagames-client';
+import { CONNECT_ERRORS, CONNECT_FRAGMENT, CONNECT_PATH, CONNECT_PLAYER_NAME_MAX, CONNECT_PLAYERS_MAX, CONNECT_QUERY } from '@torontomegaempires/megagames-client';
 import type { BlockId } from '../data';
 import type { SharedAstMode } from '../engine/standings';
 
-/** The fragment parameter Mega Games repeats for each player on the group's roster (`CONNECT_FRAGMENT.player` in newer clients). */
-const PLAYER_PARAM = 'mg_player';
-const PLAYERS_MAX = 60;
 const PENDING_KEY = 'megatracker:pendingCreate';
 /** How long the create sheet's choices wait for the host to come back from signing in. */
 const PENDING_MAX_AGE = 30 * 60_000;
@@ -109,8 +106,8 @@ export function readSignInReturn(hash: string, storage: StorageLike | null, now 
 }
 
 function rosterNames(params: URLSearchParams): string[] {
-  const names = params.getAll(PLAYER_PARAM).map((n) => n.trim().slice(0, 40)).filter(Boolean);
-  return [...new Set(names)].slice(0, PLAYERS_MAX);
+  const names = params.getAll(CONNECT_FRAGMENT.player).map((n) => n.trim().slice(0, CONNECT_PLAYER_NAME_MAX)).filter(Boolean);
+  return [...new Set(names)].slice(0, CONNECT_PLAYERS_MAX);
 }
 
 /** What to tell the host when Mega Games came back without a pass. */
