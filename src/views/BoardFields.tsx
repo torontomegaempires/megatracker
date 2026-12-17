@@ -134,6 +134,7 @@ export function BoardStrip({ onOpen }: { onOpen: () => void }) {
  */
 function TaxRow() {
   const { game, dispatch } = useGame();
+  const record = useRecordPhase();
   const rates = taxRates(game);
   const [rate, setRate] = useState(BASE_TAX_RATE);
   const done = game.taxed?.turn === game.turn ? game.taxed : null;
@@ -163,7 +164,10 @@ function TaxRow() {
             {cities} × {tax.rate} = {tax.due} from stock{tax.exemptBy && ` (2 exempt: ${tax.exemptBy})`}
           </span>
         </label>
-        <button type="button" className="btn" onClick={() => dispatch({ type: 'collectTax', amount: tax.collected })}>
+        <button type="button" className="btn" onClick={() => {
+            dispatch({ type: 'collectTax', amount: tax.collected });
+            record('tax');
+          }}>
           Collect {tax.collected}
         </button>
       </div>
@@ -192,6 +196,7 @@ function TaxRow() {
  */
 function ExpandRow() {
   const { game, dispatch } = useGame();
+  const record = useRecordPhase();
   const done = game.expanded?.turn === game.turn ? game.expanded : null;
   const suggested = expansionDefault(game);
   const [draft, setDraft] = useState<number | null>(null);
@@ -228,6 +233,7 @@ function ExpandRow() {
           className="btn"
           onClick={() => {
             dispatch({ type: 'expand', added });
+            record('census');
             setDraft(null);
           }}
         >
@@ -244,6 +250,7 @@ function ExpandRow() {
  */
 function BuildRow({ focus = false }: { focus?: boolean }) {
   const { game, dispatch } = useGame();
+  const record = useRecordPhase();
   const done = game.built?.turn === game.turn ? game.built : null;
   const [sites, setSites] = useState(0);
   const [wilderness, setWilderness] = useState(0);
@@ -314,6 +321,7 @@ function BuildRow({ focus = false }: { focus?: boolean }) {
         disabled={count === 0 || !!problem}
         onClick={() => {
           dispatch({ type: 'buildCities', sites, wilderness, fromTreasury: treasury });
+          record('cities');
           setSites(0);
           setWilderness(0);
           setFromTreasury(null);
@@ -417,6 +425,7 @@ function BoatsRow() {
  */
 function SupportRow() {
   const { game, dispatch } = useGame();
+  const record = useRecordPhase();
   const [tokens, setTokens] = useState(3);
   const done = game.reduced?.turn === game.turn ? game.reduced : null;
   const { needed, short } = citySupport(game);
@@ -446,7 +455,10 @@ function SupportRow() {
             </span>
             <Stepper label="tokens left by the reduced city" value={placed} min={0} max={Math.min(8, stock)} onChange={setTokens} />
           </div>
-          <button type="button" className="btn" onClick={() => dispatch({ type: 'reduceCity', tokens: placed })}>
+          <button type="button" className="btn" onClick={() => {
+              dispatch({ type: 'reduceCity', tokens: placed });
+              record('cities');
+            }}>
             Reduce 1 city · {placed} from stock onto the map
           </button>
         </div>
@@ -538,6 +550,21 @@ export function useTableTurns(): boolean {
  * How the end of turn is scored and which A.S.T. guide checks the next age: the shared game's,
  * when this phone has a seat in the game it is showing, else this phone's own guide (Basic if off).
  */
+/**
+ * Records this seat's board after a phase of the turn (tax, census, city construction), for Mega
+ * Games to keep. Only in a shared game; call it right after the action, and the score is worked
+ * out from the board as that action left it.
+ */
+function useRecordPhase(): (phase: 'tax' | 'census' | 'cities') => void {
+  const { dispatch } = useGame();
+  const table = useTableTurns();
+  const { mode, others } = useTurnScoring();
+  return (phase) => {
+    if (!table) return;
+    dispatch({ type: 'recordPhase', phase, at: new Date().toISOString(), score: (s) => checkpointScore(s, mode, s.board.astPosition, others) });
+  };
+}
+
 function useTurnScoring(): { mode: SharedAstMode; others: number[] } {
   const { game } = useGame();
   const { seat, view } = useShared();
