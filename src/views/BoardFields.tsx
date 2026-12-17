@@ -526,14 +526,14 @@ function SupportRow() {
   );
 }
 
-/** What this turn asks for, in the order the turn goes: tax, expansion (the census), cities, boats, support. All optional. */
+/** What this turn asks for, in the order the turn goes: tax, expansion (the census), boats (built during movement), cities (built after it), support. All optional. */
 export function ThisTurn({ focus }: { focus?: 'build' }) {
   return (
     <>
       <TaxRow />
       <ExpandRow />
-      <BuildRow focus={focus === 'build'} />
       <BoatsRow />
+      <BuildRow focus={focus === 'build'} />
       <SupportRow />
     </>
   );
