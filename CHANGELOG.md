@@ -10,6 +10,9 @@ The live version shows in the app (Menu, and About) and at `/version.json` on th
 
 ## [Unreleased]
 
+### Changed
+- Creating a shared game now offers Sign in to Mega Games right under the game name, and it no longer waits for your name and nation to be filled in.
+
 ## [0.16.0] - 2026-12-16
 
 ### Added

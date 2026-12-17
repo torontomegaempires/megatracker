@@ -563,6 +563,28 @@ export function CreateSheet({
           </div>
           <span className="hint">How the game is listed on Mega Games, with today’s date.</span>
         </div>
+        {GROUP_SIGNIN && (
+          <div className="field stack">
+            <label>Group records</label>
+            {pass ? (
+              <div className="shared-group">
+                <span className="grow">
+                  Recorded in <strong>{pass.group.name}</strong>
+                </span>
+                <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => setPass(null)}>
+                  Don’t record
+                </button>
+              </div>
+            ) : (
+              <>
+                <button type="button" className="btn btn-block" disabled={busy} onClick={signInNow}>
+                  Sign in to Mega Games
+                </button>
+                <span className="hint">Sign in to record the result in your group. Without it, the game isn’t recorded in any group.</span>
+              </>
+            )}
+          </div>
+        )}
         <PlayerFields name={name} nation={picked} setName={setName} setNation={setNation} nations={nations} taken={[]} />
         <div className="field stack">
           <label>A.S.T. for everyone’s era</label>
@@ -595,28 +617,6 @@ export function CreateSheet({
                 : 'Unlisted: only players with the code can see it.'}
           </span>
         </div>
-        {GROUP_SIGNIN && (
-          <div className="field stack">
-            <label>Group records</label>
-            {pass ? (
-              <div className="shared-group">
-                <span className="grow">
-                  Recorded in <strong>{pass.group.name}</strong>
-                </span>
-                <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => setPass(null)}>
-                  Don’t record
-                </button>
-              </div>
-            ) : (
-              <>
-                <button type="button" className="btn btn-block" disabled={busy || !ready} onClick={signInNow}>
-                  Sign in to Mega Games
-                </button>
-                <span className="hint">Sign in to record the result in your group. Without it, the game isn’t recorded in any group.</span>
-              </>
-            )}
-          </div>
-        )}
         {error && (
           <p className="shared-error" role="alert">
             {error}
