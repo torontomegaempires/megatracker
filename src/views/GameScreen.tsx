@@ -164,7 +164,7 @@ export function GameScreen({
         <CalamitySheet name={overlay.name} onClose={close} onOpenAdvance={(name) => setOverlay({ kind: 'advance', name })} />
       )}
       {overlay?.kind === 'resolve' && <ResolveSheet onClose={close} />}
-      {overlay?.kind === 'board' && <BoardSheet onClose={close} focus={overlay.focus} />}
+      {overlay?.kind === 'board' && <BoardSheet onClose={close} focus={overlay.focus} onEndTurn={() => setOverlay({ kind: 'endTurn' })} />}
       {overlay?.kind === 'endTurn' && <EndTurnSheet onClose={close} />}
       {overlay?.kind === 'nation' && <NationSheet onClose={close} />}
       {overlay?.kind === 'era' && <EraSheet onClose={close} />}

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { buildingById, rulesFor } from '../data';
-import { MAX_BOATS, staleValues, TOKEN_POOL } from '../engine/game';
+import { BOAT_TOKENS, BOATS_PER_TURN, MAX_BOATS, staleValues, TOKEN_POOL } from '../engine/game';
 import { CITY_LIMIT, cityCost, citySupport, mapFromStock, potentialCities, tokenCount } from '../engine/selectors';
 import { BASE_TAX_RATE, expansionDefault, taxDue, taxRates } from '../engine/sequence';
 import type { SharedAstMode } from '../engine/standings';
@@ -60,22 +60,6 @@ export function PopulationField() {
         />
       </div>
       {count.over > 0 && <p className="bad field-problem">Map and treasury add up to {count.over} more than your {TOKEN_POOL} tokens. Check both counts.</p>}
-    </div>
-  );
-}
-
-/** Boats on the map, 0 to 4. */
-export function BoatsField() {
-  const { game, dispatch } = useGame();
-  return (
-    <div className="field stack">
-      <label>Boats</label>
-      <Segmented
-        label="Boats"
-        value={game.board.boats}
-        options={Array.from({ length: MAX_BOATS + 1 }, (_, n) => ({ value: n, label: String(n) }))}
-        onChange={(boats) => dispatch({ type: 'setBoard', board: { boats } })}
-      />
     </div>
   );
 }
@@ -153,6 +137,8 @@ function TaxRow() {
   const rates = taxRates(game);
   const [rate, setRate] = useState(BASE_TAX_RATE);
   const done = game.taxed?.turn === game.turn ? game.taxed : null;
+  // No cities, no tax.
+  if (!done && game.board.cities === 0) return null;
   if (done) {
     return (
       <div className="field turn-row is-done">
@@ -201,7 +187,8 @@ function TaxRow() {
 
 /**
  * Population Expansion: tokens from stock onto the map, doubling them as far as stock allows
- * unless you change the number. Offered once a turn; it can be undone, or skipped.
+ * unless you change the number. The population on the map afterwards is the census, which sets
+ * the order of movement. Offered once a turn; it can be undone.
  */
 function ExpandRow() {
   const { game, dispatch } = useGame();
@@ -213,8 +200,11 @@ function ExpandRow() {
     return (
       <div className="field turn-row is-done">
         <label>
-          Population expanded
-          <span className="hint num">{done.added} from stock onto the map</span>
+          {done.added > 0 ? 'Population expanded' : 'Population confirmed'}
+          <span className="hint num">
+            {done.added > 0 && `${done.added} from stock · `}
+            {game.census?.turn === game.turn ? game.census.count : game.board.tokens} on the map
+          </span>
         </label>
         <button type="button" className="btn btn-quiet" onClick={() => dispatch({ type: 'undoExpand' })}>
           Undo
@@ -228,7 +218,7 @@ function ExpandRow() {
       <label>
         Expand population
         <span className="hint num">
-          {suggested === onMap ? `Doubles your ${onMap} on the map` : `Stock has ${suggested} left to add to your ${onMap}`}
+          {suggested === onMap ? `Doubles your ${onMap} on the map` : `Stock has ${suggested} left to add to your ${onMap}`}. The total is your census, which sets the order of movement.
         </span>
       </label>
       <div className="turn-row-main">
@@ -241,59 +231,7 @@ function ExpandRow() {
             setDraft(null);
           }}
         >
-          Add {added}
-        </button>
-      </div>
-    </div>
-  );
-}
-
-/** The census in Population Expansion: population on the map, which sets the order of movement. */
-function CensusRow() {
-  const { game, dispatch } = useGame();
-  const done = game.census?.turn === game.turn ? game.census : null;
-  const [editing, setEditing] = useState(false);
-  // Follows population on the map until you change it here.
-  const [draft, setCount] = useState<number | null>(null);
-  const count = draft ?? game.board.tokens;
-  if (done && !editing) {
-    return (
-      <div className="field turn-row is-done">
-        <label>
-          Census taken
-          <span className="hint num">{done.count} on the map</span>
-        </label>
-        <button
-          type="button"
-          className="btn btn-quiet"
-          onClick={() => {
-            setCount(done.count);
-            setEditing(true);
-          }}
-        >
-          Change
-        </button>
-      </div>
-    );
-  }
-  return (
-    <div className="field stack turn-row">
-      <label>
-        Take census
-        <span className="hint">Population on the map after expansion. It sets the order of movement.</span>
-      </label>
-      <div className="turn-row-main">
-        <Stepper editable label="census" value={count} min={0} max={TOKEN_POOL} onChange={setCount} />
-        <button
-          type="button"
-          className="btn"
-          onClick={() => {
-            dispatch({ type: 'takeCensus', count });
-            setCount(null);
-            setEditing(false);
-          }}
-        >
-          Count {count}
+          {added > 0 ? `Add ${added}` : `Keep ${onMap}`}
         </button>
       </div>
     </div>
@@ -388,6 +326,152 @@ function BuildRow({ focus = false }: { focus?: boolean }) {
 }
 
 /**
+ * Boats: the count, the upkeep for boats from earlier turns (1 population or 1 treasury each, or
+ * they're destroyed), and building new ones (2 tokens from population or treasury, up to 4 a turn).
+ */
+function BoatsRow() {
+  const { game, dispatch } = useGame();
+  const built = game.boatBuild?.turn === game.turn ? game.boatBuild : null;
+  const upkept = game.boatUpkeep?.turn === game.turn ? game.boatUpkeep : null;
+  const carried = game.board.boats - (built?.count ?? 0);
+  const [keepDraft, setKeep] = useState<number | null>(null);
+  const [upkeepTreasury, setUpkeepTreasury] = useState(0);
+  const [count, setCount] = useState(1);
+  const [buildTreasury, setBuildTreasury] = useState(0);
+  const { treasury } = game.funding;
+  const onMap = game.board.tokens;
+
+  const keep = Math.min(keepDraft ?? carried, carried);
+  const keepTreasury = Math.min(upkeepTreasury, keep, treasury);
+  const keepMap = keep - keepTreasury;
+
+  const room = Math.max(0, Math.min(BOATS_PER_TURN, MAX_BOATS - game.board.boats));
+  const n = Math.min(count, room);
+  const cost = n * BOAT_TOKENS;
+  const payTreasury = Math.min(buildTreasury, cost, treasury);
+  const payMap = cost - payTreasury;
+
+  const mapNote = (map: number, fromTreasury: number) =>
+    [map > 0 && `${map} population`, fromTreasury > 0 && `${fromTreasury} treasury`].filter(Boolean).join(', ');
+
+  return (
+    <>
+      <div className="field stack turn-row">
+        <label>
+          Boats
+          <span className="hint">You can have up to {MAX_BOATS}. Change the count if one is lost on the table.</span>
+        </label>
+        <Segmented
+          label="Boats"
+          value={game.board.boats}
+          options={Array.from({ length: MAX_BOATS + 1 }, (_, i) => ({ value: i, label: String(i) }))}
+          onChange={(boats) => dispatch({ type: 'setBoard', board: { boats } })}
+        />
+      </div>
+
+      {upkept ? (
+        <div className="field turn-row is-done">
+          <label>
+            {upkept.kept === 1 ? '1 boat kept' : `${upkept.kept} boats kept`}
+            {upkept.destroyed > 0 && `, ${upkept.destroyed} destroyed`}
+            <span className="hint num">{mapNote(upkept.map, upkept.treasury) || 'No upkeep paid'}</span>
+          </label>
+          <button type="button" className="btn btn-quiet" onClick={() => dispatch({ type: 'undoBoatUpkeep' })}>
+            Undo
+          </button>
+        </div>
+      ) : (
+        carried > 0 && (
+          <div className="field stack turn-row">
+            <label>
+              Boat upkeep
+              <span className="hint">1 population or 1 treasury for each boat from earlier turns, or it’s destroyed</span>
+            </label>
+            <div className="turn-row-main">
+              <span className="turn-row-label">Boats to keep</span>
+              <Stepper label="boats to keep" value={keep} min={0} max={carried} onChange={setKeep} />
+            </div>
+            {keep > 0 && treasury > 0 && (
+              <div className="turn-row-main">
+                <span className="turn-row-label">
+                  Paid from treasury
+                  <span className="hint">The rest from population</span>
+                </span>
+                <Stepper label="upkeep from treasury" value={keepTreasury} min={0} max={Math.min(keep, treasury)} onChange={setUpkeepTreasury} />
+              </div>
+            )}
+            {keepMap > onMap && <p className="bad field-problem">That takes {keepMap} population, and you have {onMap} on the map.</p>}
+            <button
+              type="button"
+              className="btn"
+              disabled={keepMap > onMap}
+              onClick={() => {
+                dispatch({ type: 'payBoatUpkeep', keep, fromTreasury: keepTreasury });
+                setKeep(null);
+                setUpkeepTreasury(0);
+              }}
+            >
+              {keep === carried
+                ? `Keep ${keep === 1 ? '1 boat' : `all ${keep}`} · ${mapNote(keepMap, keepTreasury)}`
+                : keep === 0
+                  ? `Destroy ${carried === 1 ? '1 boat' : `${carried} boats`}`
+                  : `Keep ${keep}, destroy ${carried - keep} · ${mapNote(keepMap, keepTreasury)}`}
+            </button>
+          </div>
+        )
+      )}
+
+      {built ? (
+        <div className="field turn-row is-done">
+          <label>
+            {built.count === 1 ? 'Boat built' : `${built.count} boats built`}
+            <span className="hint num">{mapNote(built.map, built.treasury)}</span>
+          </label>
+          <button type="button" className="btn btn-quiet" onClick={() => dispatch({ type: 'undoBoatBuild' })}>
+            Undo
+          </button>
+        </div>
+      ) : room > 0 ? (
+        <div className="field stack turn-row">
+          <label>
+            Build boats
+            <span className="hint">
+              {BOAT_TOKENS} tokens each, from population or treasury. Up to {BOATS_PER_TURN} in a turn.
+            </span>
+          </label>
+          <div className="turn-row-main">
+            <span className="turn-row-label">Boats to build</span>
+            <Stepper label="boats to build" value={n} min={1} max={room} onChange={setCount} />
+          </div>
+          {treasury > 0 && (
+            <div className="turn-row-main">
+              <span className="turn-row-label">
+                Paid from treasury
+                <span className="hint">The rest from population</span>
+              </span>
+              <Stepper label="boat cost from treasury" value={payTreasury} min={0} max={Math.min(cost, treasury)} onChange={setBuildTreasury} />
+            </div>
+          )}
+          {payMap > onMap && <p className="bad field-problem">That takes {payMap} population, and you have {onMap} on the map.</p>}
+          <button
+            type="button"
+            className="btn"
+            disabled={payMap > onMap}
+            onClick={() => {
+              dispatch({ type: 'buildBoats', count: n, fromTreasury: payTreasury });
+              setCount(1);
+              setBuildTreasury(0);
+            }}
+          >
+            Build {n === 1 ? '1 boat' : `${n} boats`} · {mapNote(payMap, payTreasury)}
+          </button>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+/**
  * City support: whether the population on the map supports every city. If it doesn't, cities are
  * reduced one at a time, each leaving as many tokens from stock as its area can hold.
  */
@@ -442,14 +526,14 @@ function SupportRow() {
   );
 }
 
-/** What this turn asks for, in the order the turn goes: tax, expansion, census, cities, support. All optional. */
+/** What this turn asks for, in the order the turn goes: tax, expansion (the census), cities, boats, support. All optional. */
 export function ThisTurn({ focus }: { focus?: 'build' }) {
   return (
     <>
       <TaxRow />
       <ExpandRow />
-      <CensusRow />
       <BuildRow focus={focus === 'build'} />
+      <BoatsRow />
       <SupportRow />
     </>
   );
@@ -464,7 +548,7 @@ export function EndTurnButton({ onClick, primary = false }: { onClick: () => voi
   );
 }
 
-export function BoardSheet({ onClose, focus }: { onClose: () => void; focus?: 'build' }) {
+export function BoardSheet({ onClose, focus, onEndTurn }: { onClose: () => void; focus?: 'build'; onEndTurn?: () => void }) {
   const { game } = useGame();
   const unsupported = potentialCities(game).lacking;
   return (
@@ -479,11 +563,19 @@ export function BoardSheet({ onClose, focus }: { onClose: () => void; focus?: 'b
         <PopulationField />
         {unsupported && <p className="bad field-problem">You don't have enough population to support your cities.</p>}
         <TreasuryField />
-        <BoatsField />
         <p className="muted" style={{ fontSize: 13 }}>
-          Change these whenever they change on the table. End your turn from the Game tab.
+          Change these whenever they change on the table.
         </p>
       </div>
+      {onEndTurn && (
+        <div className="section">
+          {game.ended?.turn === game.turn ? (
+            <p className="muted">Turn {game.turn} ended. The Game tab shows who the table is waiting for.</p>
+          ) : (
+            <EndTurnButton primary onClick={onEndTurn} />
+          )}
+        </div>
+      )}
     </Sheet>
   );
 }
