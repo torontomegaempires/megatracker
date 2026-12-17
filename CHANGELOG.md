@@ -11,6 +11,7 @@ The live version shows in the app (Menu, and About) and at `/version.json` on th
 ## [Unreleased]
 
 ### Added
+- In a shared game, your board is now recorded on Mega Games after tax, the census and city building, as well as at the end of each turn, so a turn can be shown step by step.
 - City support in Your board's This turn: it shows whether the population on the map supports your cities, and if not, reduces them one at a time, putting the tokens each leaves behind from stock onto the map. Undo puts the cities back.
 - Build cities from Your board's This turn: choose cities on city sites (6 tokens) and in the wilderness (12), and the tokens go from the map back to stock. Paddy Field Farming adds a token to each city; Architecture, Temple Construction and Standardization let you pay part from treasury. The Cities tab's Build cities button opens it, and Undo takes the build back.
 - Your cities, population, treasury and stock now show under the credits on every tab. Tap them to open Your board, which has two parts: This turn, for what you do each turn, and Adjust board, to change cities, population and treasury. The End turn button is at the bottom of Your board as well as on the Game tab. The stock is whatever of your 55 tokens isn't on the map or in your treasury, and it turns red if the counts add up to more than 55. Population turns red when it can't support your cities.

@@ -97,11 +97,11 @@ describe('loading turns', () => {
     const loaded = loadTurns({
       turn: 3,
       setOn: { cities: 2, tokens: 5, treasury: 'no' },
-      turns: [good, { ...good, phase: 'tax' }, { ...good, score: null }, null],
+      turns: [good, { ...good, phase: 'tax' }, { ...good, phase: 'movement' }, { ...good, score: null }, null],
     });
     expect(loaded.turn).toBe(3);
     expect(loaded.setOn).toEqual({ cities: 2, tokens: 3, treasury: 1 });
-    expect(loaded.turns).toEqual([good]);
+    expect(loaded.turns).toEqual([good, { ...good, phase: 'tax' }]);
   });
 });
 

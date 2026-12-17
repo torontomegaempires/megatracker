@@ -137,8 +137,12 @@ export interface SetOn {
   treasury: number;
 }
 
-/** A point in the sequence of play where the board is recorded. Only the A.S.T. alteration so far. */
-export type TurnPhase = 'ast';
+/**
+ * A point in the sequence of play where the board is recorded: after tax, after the census, after
+ * City Construction and support, and at the A.S.T. alteration that ends the turn.
+ */
+export type TurnPhase = 'tax' | 'census' | 'cities' | 'ast';
+const TURN_PHASES: readonly string[] = ['tax', 'census', 'cities', 'ast'];
 
 /** The board and score as they stood at a checkpoint. */
 export interface TurnCheckpoint {
@@ -306,9 +310,9 @@ export function loadTurns(saved: {
   for (const raw of Array.isArray(saved.turns) ? saved.turns : []) {
     const c = (raw ?? {}) as Record<string, unknown>;
     const values = [c.turn, c.cities, c.population, c.treasury, c.astPos, c.score].map(num);
-    if (c.phase !== 'ast' || typeof c.at !== 'string' || values.some((v) => v === null)) continue;
+    if (!TURN_PHASES.includes(c.phase as string) || typeof c.at !== 'string' || values.some((v) => v === null)) continue;
     const [t, cities, population, treasury, astPos, score] = values as number[];
-    turns.push({ turn: turnNumber(t, 1), phase: 'ast', cities, population, treasury, astPos, score, at: c.at });
+    turns.push({ turn: turnNumber(t, 1), phase: c.phase as TurnPhase, cities, population, treasury, astPos, score, at: c.at });
   }
   // Tax and census belong to a turn; one saved on a later turn than the game's is dropped.
   const onTurn = <K extends string>(raw: unknown, key: K) => {
@@ -526,6 +530,11 @@ export type Action =
   | { type: 'buildCities'; sites: number; wilderness: number; fromTreasury: number }
   /** Takes back this turn's cities. */
   | { type: 'undoBuild' }
+  /**
+   * Records this turn's board after tax, the census or city construction. `score` works the score
+   * out from the board as it is by then, since the caller knows the shared game.
+   */
+  | { type: 'recordPhase'; phase: 'tax' | 'census' | 'cities'; at: string; score: (state: GameState) => number }
   /** City support: one city becomes `tokens` population from stock (up to its area's limit). */
   | { type: 'reduceCity'; tokens: number }
   /** Puts back the cities reduced this turn. */
@@ -693,6 +702,19 @@ function apply(state: GameState, action: Action): GameState {
     }
     case 'undoBuild':
       return unbuild(state);
+    case 'recordPhase': {
+      const checkpoint: TurnCheckpoint = {
+        turn: state.turn,
+        phase: action.phase,
+        cities: state.board.cities,
+        population: state.board.tokens,
+        treasury: state.funding.treasury,
+        astPos: Math.max(1, Math.round(state.board.astPosition)),
+        score: action.score(state),
+        at: action.at,
+      };
+      return { ...state, turns: keepLatest([...state.turns, checkpoint]) };
+    }
     case 'reduceCity': {
       if (state.board.cities < 1 || citySupport(state).short === 0) return state;
       const tokens = Math.max(0, Math.min(Math.round(action.tokens), tokenCount(state).stock));

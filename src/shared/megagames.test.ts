@@ -154,6 +154,20 @@ describe('turns sent to Mega Games', () => {
     expect(progressOf(g).checkpoint).toMatchObject({ turn: 1, astPos: 2 });
   });
 
+  it('sends the checkpoint for a phase of the turn when it is the latest', () => {
+    const score = () => 7;
+    let g = reducer(board(30, 8), { type: 'recordPhase', phase: 'tax', at: '2026-12-11T20:00:00Z', score });
+    expect(progressOf(g).checkpoint).toEqual({ turn: 1, phase: 'tax', cities: 3, population: 30, treasury: 8, astPos: 1, score: 7 });
+    g = reducer(g, { type: 'recordPhase', phase: 'census', at: '2026-12-11T20:01:00Z', score });
+    g = reducer(g, { type: 'recordPhase', phase: 'cities', at: '2026-12-11T20:02:00Z', score });
+    expect(progressOf(g).checkpoint).toMatchObject({ turn: 1, phase: 'cities' });
+    // Every phase is kept apart for the turn; one done again replaces its earlier figures.
+    g = reducer(g, { type: 'setBoard', board: { cities: 4 } });
+    g = reducer(g, { type: 'recordPhase', phase: 'tax', at: '2026-12-11T20:03:00Z', score });
+    expect(g.turns.map((c) => c.phase)).toEqual(['census', 'cities', 'tax']);
+    expect(progressOf(g).checkpoint).toMatchObject({ phase: 'tax', cities: 4 });
+  });
+
   it('keeps numbers inside the ranges Mega Games takes', () => {
     expect(progressOf(board(30, 400))).toMatchObject({ treasury: 55 });
   });

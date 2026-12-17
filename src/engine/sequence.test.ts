@@ -244,6 +244,21 @@ describe('boats', () => {
   });
 });
 
+describe('phase checkpoints', () => {
+  it('records the board and a score worked out from it, one for each turn and phase', () => {
+    let g = reducer(game('west', { cities: 2, tokens: 30, treasury: 4 }), { type: 'collectTax', amount: 4 });
+    g = reducer(g, { type: 'recordPhase', phase: 'tax', at: '2026-12-11T20:00:00Z', score: (s) => s.funding.treasury });
+    expect(g.turns).toEqual([{ turn: 1, phase: 'tax', cities: 2, population: 30, treasury: 8, astPos: 1, score: 8, at: '2026-12-11T20:00:00Z' }]);
+    g = reducer(g, { type: 'buildCities', sites: 1, wilderness: 0, fromTreasury: 0 });
+    g = reducer(g, { type: 'recordPhase', phase: 'cities', at: '2026-12-11T20:05:00Z', score: (s) => s.board.cities });
+    g = reducer(g, { type: 'recordPhase', phase: 'cities', at: '2026-12-11T20:06:00Z', score: (s) => s.board.cities + 10 });
+    expect(g.turns.map((c) => [c.phase, c.cities, c.population, c.score])).toEqual([
+      ['tax', 2, 30, 8],
+      ['cities', 3, 24, 13],
+    ]);
+  });
+});
+
 describe('city construction', () => {
   it('costs 6 on a city site and 12 in the wilderness, one more each with Paddy Field Farming', () => {
     expect(cityCost(game('west'), 2, 1)).toMatchObject({ perSite: 6, perWilderness: 12, total: 24, maxFromTreasury: 0, treasuryBy: [] });
