@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { buildingById, rulesFor } from '../data';
-import { BOAT_TOKENS, BOATS_PER_TURN, MAX_BOATS, staleValues, TOKEN_POOL } from '../engine/game';
+import { boatCost, BOATS_PER_TURN, MAX_BOATS, staleValues, TOKEN_POOL, type BoatPay } from '../engine/game';
 import { CITY_LIMIT, cityCost, citySupport, mapFromStock, potentialCities, tokenCount } from '../engine/selectors';
 import { BASE_TAX_RATE, expansionDefault, taxDue, taxRates } from '../engine/sequence';
 import type { SharedAstMode } from '../engine/standings';
@@ -326,148 +326,88 @@ function BuildRow({ focus = false }: { focus?: boolean }) {
 }
 
 /**
- * Boats: the count, the upkeep for boats from earlier turns (1 population or 1 treasury each, or
- * they're destroyed), and building new ones (2 tokens from population or treasury, up to 4 a turn).
+ * Boats, built during movement: one row for each boat from an earlier turn, to keep for 1
+ * population or 1 treasury or to destroy, and a row to build one for 2 tokens. Up to 4 boats, and
+ * 4 built in a turn.
  */
 function BoatsRow() {
   const { game, dispatch } = useGame();
-  const built = game.boatBuild?.turn === game.turn ? game.boatBuild : null;
-  const upkept = game.boatUpkeep?.turn === game.turn ? game.boatUpkeep : null;
-  const carried = game.board.boats - (built?.count ?? 0);
-  const [keepDraft, setKeep] = useState<number | null>(null);
-  const [upkeepTreasury, setUpkeepTreasury] = useState(0);
-  const [count, setCount] = useState(1);
-  const [buildTreasury, setBuildTreasury] = useState(0);
-  const { treasury } = game.funding;
+  const built = game.boatBuild?.turn === game.turn ? game.boatBuild.paid : [];
+  const upkeep = game.boatUpkeep?.turn === game.turn ? game.boatUpkeep : null;
+  const carried = upkeep ? upkeep.carried : Math.max(0, game.board.boats - built.length);
   const onMap = game.board.tokens;
-
-  const keep = Math.min(keepDraft ?? carried, carried);
-  const keepTreasury = Math.min(upkeepTreasury, keep, treasury);
-  const keepMap = keep - keepTreasury;
-
-  const room = Math.max(0, Math.min(BOATS_PER_TURN, MAX_BOATS - game.board.boats));
-  const n = Math.min(count, room);
-  const cost = n * BOAT_TOKENS;
-  const payTreasury = Math.min(buildTreasury, cost, treasury);
-  const payMap = cost - payTreasury;
-
-  const mapNote = (map: number, fromTreasury: number) =>
-    [map > 0 && `${map} population`, fromTreasury > 0 && `${fromTreasury} treasury`].filter(Boolean).join(', ');
-
+  const { treasury } = game.funding;
+  const canBuild = game.board.boats < MAX_BOATS && built.length < BOATS_PER_TURN;
+  const upkeepNote = { pop: '1 pop', treasury: '1 treasury', destroy: 'no upkeep' };
+  const buildNote: Record<BoatPay, string> = { pop: '2 pop', split: '1 pop / 1 treasury', treasury: '2 treasury' };
+  if (carried === 0 && !canBuild && built.length === 0) return null;
   return (
-    <>
-      <div className="field stack turn-row">
-        <label>
-          Boats
-          <span className="hint">You can have up to {MAX_BOATS}. Change the count if one is lost on the table.</span>
-        </label>
-        <Segmented
-          label="Boats"
-          value={game.board.boats}
-          options={Array.from({ length: MAX_BOATS + 1 }, (_, i) => ({ value: i, label: String(i) }))}
-          onChange={(boats) => dispatch({ type: 'setBoard', board: { boats } })}
-        />
+    <div className="field boats">
+      <div className="boats-head">
+        <label>Boats</label>
+        <span className="hint num">
+          Pop {onMap} · Treasury {treasury} · Built {built.length} of {BOATS_PER_TURN}
+        </span>
       </div>
-
-      {upkept ? (
-        <div className="field turn-row is-done">
-          <label>
-            {upkept.kept === 1 ? '1 boat kept' : `${upkept.kept} boats kept`}
-            {upkept.destroyed > 0 && `, ${upkept.destroyed} destroyed`}
-            <span className="hint num">{mapNote(upkept.map, upkept.treasury) || 'No upkeep paid'}</span>
-          </label>
-          <button type="button" className="btn btn-quiet" onClick={() => dispatch({ type: 'undoBoatUpkeep' })}>
-            Undo
-          </button>
-        </div>
-      ) : (
-        carried > 0 && (
-          <div className="field stack turn-row">
-            <label>
-              Boat upkeep
-              <span className="hint">1 population or 1 treasury for each boat from earlier turns, or it’s destroyed</span>
-            </label>
-            <div className="turn-row-main">
-              <span className="turn-row-label">Boats to keep</span>
-              <Stepper label="boats to keep" value={keep} min={0} max={carried} onChange={setKeep} />
+      {Array.from({ length: carried }, (_, i) => {
+        const how = upkeep?.paid[i] ?? null;
+        if (how) {
+          return (
+            <div className="boat-done" key={`m${i}`}>
+              <span>
+                Boat {i + 1} {how === 'destroy' ? 'destroyed' : 'kept'} <span className="muted">· {upkeepNote[how]}</span>
+              </span>
+              <button type="button" className="btn btn-quiet" onClick={() => dispatch({ type: 'undoBoatMaintain', index: i })}>
+                Undo
+              </button>
             </div>
-            {keep > 0 && treasury > 0 && (
-              <div className="turn-row-main">
-                <span className="turn-row-label">
-                  Paid from treasury
-                  <span className="hint">The rest from population</span>
-                </span>
-                <Stepper label="upkeep from treasury" value={keepTreasury} min={0} max={Math.min(keep, treasury)} onChange={setUpkeepTreasury} />
-              </div>
-            )}
-            {keepMap > onMap && <p className="bad field-problem">That takes {keepMap} population, and you have {onMap} on the map.</p>}
-            <button
-              type="button"
-              className="btn"
-              disabled={keepMap > onMap}
-              onClick={() => {
-                dispatch({ type: 'payBoatUpkeep', keep, fromTreasury: keepTreasury });
-                setKeep(null);
-                setUpkeepTreasury(0);
-              }}
-            >
-              {keep === carried
-                ? `Keep ${keep === 1 ? '1 boat' : `all ${keep}`} · ${mapNote(keepMap, keepTreasury)}`
-                : keep === 0
-                  ? `Destroy ${carried === 1 ? '1 boat' : `${carried} boats`}`
-                  : `Keep ${keep}, destroy ${carried - keep} · ${mapNote(keepMap, keepTreasury)}`}
+          );
+        }
+        return (
+          <div className="boat-row boat-row-keep" key={`m${i}`}>
+            <span className="boat-label">Boat {i + 1}</span>
+            <button type="button" className="btn" disabled={onMap < 1} onClick={() => dispatch({ type: 'maintainBoat', index: i, how: 'pop' })}>
+              1 pop
+            </button>
+            <button type="button" className="btn" disabled={treasury < 1} onClick={() => dispatch({ type: 'maintainBoat', index: i, how: 'treasury' })}>
+              1 treasury
+            </button>
+            <button type="button" className="btn btn-danger-text" onClick={() => dispatch({ type: 'maintainBoat', index: i, how: 'destroy' })}>
+              Destroy
             </button>
           </div>
-        )
-      )}
-
-      {built ? (
-        <div className="field turn-row is-done">
-          <label>
-            {built.count === 1 ? 'Boat built' : `${built.count} boats built`}
-            <span className="hint num">{mapNote(built.map, built.treasury)}</span>
-          </label>
-          <button type="button" className="btn btn-quiet" onClick={() => dispatch({ type: 'undoBoatBuild' })}>
+        );
+      })}
+      {built.map((pay, i) => (
+        <div className="boat-done" key={`b${i}`}>
+          <span>
+            Boat built <span className="muted">· {buildNote[pay]}</span>
+          </span>
+          <button type="button" className="btn btn-quiet" onClick={() => dispatch({ type: 'undoBoatBuild', index: i })}>
             Undo
           </button>
         </div>
-      ) : room > 0 ? (
-        <div className="field stack turn-row">
-          <label>
-            Build boats
-            <span className="hint">
-              {BOAT_TOKENS} tokens each, from population or treasury. Up to {BOATS_PER_TURN} in a turn.
-            </span>
-          </label>
-          <div className="turn-row-main">
-            <span className="turn-row-label">Boats to build</span>
-            <Stepper label="boats to build" value={n} min={1} max={room} onChange={setCount} />
-          </div>
-          {treasury > 0 && (
-            <div className="turn-row-main">
-              <span className="turn-row-label">
-                Paid from treasury
-                <span className="hint">The rest from population</span>
-              </span>
-              <Stepper label="boat cost from treasury" value={payTreasury} min={0} max={Math.min(cost, treasury)} onChange={setBuildTreasury} />
-            </div>
-          )}
-          {payMap > onMap && <p className="bad field-problem">That takes {payMap} population, and you have {onMap} on the map.</p>}
-          <button
-            type="button"
-            className="btn"
-            disabled={payMap > onMap}
-            onClick={() => {
-              dispatch({ type: 'buildBoats', count: n, fromTreasury: payTreasury });
-              setCount(1);
-              setBuildTreasury(0);
-            }}
-          >
-            Build {n === 1 ? '1 boat' : `${n} boats`} · {mapNote(payMap, payTreasury)}
-          </button>
+      ))}
+      {canBuild && (
+        <div className="boat-row boat-row-build">
+          <span className="boat-label">Build</span>
+          {(['pop', 'split', 'treasury'] as const).map((pay) => {
+            const cost = boatCost(pay);
+            return (
+              <button
+                type="button"
+                className="btn"
+                key={pay}
+                disabled={cost.map > onMap || cost.treasury > treasury}
+                onClick={() => dispatch({ type: 'buildBoat', pay })}
+              >
+                {buildNote[pay]}
+              </button>
+            );
+          })}
         </div>
-      ) : null}
-    </>
+      )}
+    </div>
   );
 }
 
