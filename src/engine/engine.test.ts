@@ -427,6 +427,13 @@ describe('trade hand', () => {
     expect(reducer(kept, { type: 'buy', spend: { cards: { ochre: 1 }, treasury: 61 } })).toBe(kept);
   });
 
+  it('buys without the funds when forced, turning nothing in', () => {
+    const poor = consider(hand(newGame('west', 0), { fish: 2 }), 'Pottery');
+    const bought = reducer(poor, { type: 'buy', force: true });
+    expect(bought.owned).toContain('Pottery');
+    expect(bought.funding).toEqual(poor.funding);
+  });
+
   it('suggests a payment quickly from a large, varied hand', () => {
     const ids = commoditiesFor('west', 15).slice(0, 18).map((c) => [c.id, 1] as const);
     const g = consider(reducer(hand(newGame('west', 15), Object.fromEntries(ids)), { type: 'setTreasury', treasury: 5 }), 'Pottery');

@@ -404,7 +404,17 @@ export function Cart() {
         >
           Clear
         </button>
-        <button type="button" className="btn btn-primary btn-buy" disabled={short > 0} onClick={() => (game.freePick ? dispatch({ type: 'buy' }) : setPaying(true))}>
+        <button
+          type="button"
+          className={`btn btn-primary btn-buy${short > 0 ? ' btn-short' : ''}`}
+          onClick={() => {
+            if (game.freePick) dispatch({ type: 'buy' });
+            else if (short > 0) {
+              if (window.confirm(`You are ${short} short of funds. Buy anyway? Nothing will be taken from your hand or treasury, so adjust them afterwards.`))
+                dispatch({ type: 'buy', force: true });
+            } else setPaying(true);
+          }}
+        >
           {game.freePick ? 'Take' : `Buy ${summary.lines.length + (building ? 1 : 0)}`}
         </button>
       </div>
