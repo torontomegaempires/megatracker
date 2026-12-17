@@ -486,7 +486,8 @@ export type Action =
   | { type: 'toggleConsider'; name: string }
   | { type: 'clearConsider' }
   /** Without `spend`, the suggested payment is made. */
-  | { type: 'buy'; spend?: Spend }
+  /** `force` buys without enough funds: nothing is turned in, so the player fixes their counts afterwards. */
+  | { type: 'buy'; spend?: Spend; force?: boolean }
   | { type: 'toggleGoal'; name: string }
   | { type: 'clearGoal' }
   | { type: 'skipFreePick' }
@@ -572,7 +573,7 @@ export function isBarred(state: GameState, name: string): boolean {
   return !!a?.warningTFA && COLORS.every((c) => state.credits[c] < 10);
 }
 
-function buy(state: GameState, chosen?: Spend): GameState {
+function buy(state: GameState, chosen?: Spend, force = false): GameState {
   const rules = rulesFor(state.block);
   const purchases = state.considering.map((n) => rules.byName.get(n)!).filter(Boolean);
   const on = buildingsOn(state);
@@ -581,9 +582,13 @@ function buy(state: GameState, chosen?: Spend): GameState {
 
   // A free pick costs nothing and leaves your hand alone. Otherwise the payment has to cover the
   // cost and leave no more cards than the hand limit.
-  const spend = state.freePick ? { cards: {}, treasury: 0 } : (chosen ?? suggestSpend(state));
-  const paid = state.freePick ? null : reviewSpend(state, spend);
-  if (paid && !paid.ok) return state;
+  let spend = state.freePick ? { cards: {}, treasury: 0 } : (chosen ?? suggestSpend(state));
+  let paid = state.freePick ? null : reviewSpend(state, spend);
+  if (paid && !paid.ok) {
+    if (!force) return state;
+    spend = { cards: {}, treasury: 0 };
+    paid = null;
+  }
 
   const owned = [...state.owned, ...purchases.map((a) => a.name)];
   const face = purchases.reduce((acc, a) => addCredits(acc, a.credits), zeroCredits());
@@ -871,7 +876,7 @@ function apply(state: GameState, action: Action): GameState {
     case 'clearCalamities':
       return { ...state, calamities: [] };
     case 'buy':
-      return buy(state, action.spend);
+      return buy(state, action.spend, action.force);
     case 'toggleGoal': {
       const { name } = action;
       if (state.goal.includes(name)) return { ...state, goal: state.goal.filter((n) => n !== name) };

@@ -26,6 +26,7 @@ The live version shows in the app (Menu, and About) and at `/version.json` on th
 
 ### Changed
 
+- Buy on the Advances tab is no longer disabled when you are short of funds. It turns red, and tapping it asks you to confirm buying anyway. Nothing is taken from your hand or treasury, so adjust them afterwards.
 - About no longer says your game is saved on this device only: in a shared game, your name, nation and progress also go to Mega Games.
 - Counting population "In stock" (it was "In reserve") now leaves your treasury out, so the map count stays right when you hold treasury.
 

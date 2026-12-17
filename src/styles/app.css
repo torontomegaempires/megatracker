@@ -253,6 +253,12 @@ p {
   background: transparent;
 }
 
+.btn-primary.btn-short {
+  background: var(--bad);
+  border-color: var(--bad);
+  color: #fff;
+}
+
 .btn-danger {
   color: var(--bad);
 }
