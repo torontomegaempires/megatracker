@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { BlockId } from '../data';
 import { rulesFor } from '../data';
 import type { GameState } from './game';
-import { loadTurns, newGame, reducer } from './game';
+import { boatCost, loadTurns, newGame, reducer } from './game';
 import { cityCost, citySupport } from './selectors';
 import { expansionDefault, MOVE_LAST_ADVANCES, movementOrder, movesLast, taxDue, taxRates, turnStep } from './sequence';
 
@@ -153,60 +153,94 @@ describe('boats', () => {
     expect(reducer(g, { type: 'setBoard', board: { boats: -1 } }).board.boats).toBe(0);
   });
 
-  it('builds for 2 tokens each, from population, treasury or both', () => {
+  it('costs 2 tokens: both from population, one of each, or both from treasury', () => {
+    expect(boatCost('pop')).toEqual({ map: 2, treasury: 0 });
+    expect(boatCost('split')).toEqual({ map: 1, treasury: 1 });
+    expect(boatCost('treasury')).toEqual({ map: 0, treasury: 2 });
     const start = game('west', { tokens: 20, treasury: 6 });
-    let g = reducer(start, { type: 'buildBoats', count: 2, fromTreasury: 0 });
-    expect(g.board).toMatchObject({ boats: 2, tokens: 16 });
-    g = reducer(start, { type: 'buildBoats', count: 2, fromTreasury: 1 });
+    let g = reducer(start, { type: 'buildBoat', pay: 'pop' });
+    expect(g.board).toMatchObject({ boats: 1, tokens: 18 });
+    g = reducer(g, { type: 'buildBoat', pay: 'split' });
     expect(g.board).toMatchObject({ boats: 2, tokens: 17 });
-    expect(g.funding.treasury).toBe(5);
-    g = reducer(start, { type: 'buildBoats', count: 2, fromTreasury: 4 });
-    expect(g.board.tokens).toBe(20);
+    g = reducer(g, { type: 'buildBoat', pay: 'treasury' });
+    expect(g.board.boats).toBe(3);
+    expect(g.funding.treasury).toBe(3);
+    expect(g.boatBuild).toEqual({ turn: 1, paid: ['pop', 'split', 'treasury'] });
+  });
+
+  it('refuses what the map or treasury can’t pay, and a fifth boat', () => {
+    const poor = game('west', { tokens: 1, treasury: 1 });
+    expect(reducer(poor, { type: 'buildBoat', pay: 'pop' })).toBe(poor);
+    expect(reducer(poor, { type: 'buildBoat', pay: 'treasury' })).toBe(poor);
+    expect(reducer(poor, { type: 'buildBoat', pay: 'split' }).board.boats).toBe(1);
+    const full = game('west', { tokens: 20, boats: 4 });
+    expect(reducer(full, { type: 'buildBoat', pay: 'pop' })).toBe(full);
+  });
+
+  it('undoes one built boat and gives back what it cost', () => {
+    let g = game('west', { tokens: 20, treasury: 4 });
+    g = reducer(reducer(g, { type: 'buildBoat', pay: 'pop' }), { type: 'buildBoat', pay: 'treasury' });
+    g = reducer(g, { type: 'undoBoatBuild', index: 0 });
+    expect(g.board).toMatchObject({ boats: 1, tokens: 20 });
     expect(g.funding.treasury).toBe(2);
-    expect(g.boatBuild).toEqual({ turn: 1, count: 2, map: 0, treasury: 4 });
-  });
-
-  it('never pays more from treasury than it holds, and refuses what the map can’t pay', () => {
-    expect(reducer(game('west', { tokens: 20, treasury: 1 }), { type: 'buildBoats', count: 1, fromTreasury: 2 }).funding.treasury).toBe(0);
-    const poor = game('west', { tokens: 1, treasury: 0 });
-    expect(reducer(poor, { type: 'buildBoats', count: 1, fromTreasury: 0 })).toBe(poor);
-  });
-
-  it('can’t build past 4 boats, replaces a second build and undoes it', () => {
-    const three = game('west', { tokens: 20, treasury: 2, boats: 3 });
-    expect(reducer(three, { type: 'buildBoats', count: 2, fromTreasury: 0 })).toBe(three);
-    let g = reducer(three, { type: 'buildBoats', count: 1, fromTreasury: 0 });
-    g = reducer(g, { type: 'buildBoats', count: 1, fromTreasury: 2 });
-    expect(g.board).toMatchObject({ boats: 4, tokens: 20 });
-    g = reducer(g, { type: 'undoBoatBuild' });
-    expect(g.board).toMatchObject({ boats: 3, tokens: 20 });
+    expect(g.boatBuild?.paid).toEqual(['treasury']);
+    g = reducer(g, { type: 'undoBoatBuild', index: 0 });
     expect(g.boatBuild).toBeNull();
+    expect(g.funding.treasury).toBe(4);
   });
 
-  it('charges 1 token each to keep boats from earlier turns, and destroys the rest', () => {
+  it('builds only 4 in a turn, even after destroying some', () => {
+    let g = game('west', { tokens: 40, boats: 4 });
+    for (let i = 0; i < 4; i++) g = reducer(g, { type: 'maintainBoat', index: i, how: 'destroy' });
+    expect(g.board.boats).toBe(0);
+    for (let i = 0; i < 4; i++) g = reducer(g, { type: 'buildBoat', pay: 'pop' });
+    expect(g.board.boats).toBe(4);
+    for (let i = 0; i < 4; i++) g = reducer(g, { type: 'maintainBoat', index: 0, how: 'destroy' });
+    const again = reducer(g, { type: 'buildBoat', pay: 'pop' });
+    expect(again.boatBuild?.paid.length).toBe(4);
+  });
+
+  it('charges 1 population or 1 treasury for each boat from earlier turns, or destroys it', () => {
     const start = game('west', { tokens: 20, treasury: 3, boats: 3 });
-    let g = reducer(start, { type: 'payBoatUpkeep', keep: 2, fromTreasury: 1 });
+    let g = reducer(start, { type: 'maintainBoat', index: 0, how: 'pop' });
+    g = reducer(g, { type: 'maintainBoat', index: 1, how: 'treasury' });
+    g = reducer(g, { type: 'maintainBoat', index: 2, how: 'destroy' });
     expect(g.board).toMatchObject({ boats: 2, tokens: 19 });
     expect(g.funding.treasury).toBe(2);
-    expect(g.boatUpkeep).toEqual({ turn: 1, kept: 2, destroyed: 1, map: 1, treasury: 1 });
-    g = reducer(g, { type: 'undoBoatUpkeep' });
+    expect(g.boatUpkeep).toEqual({ turn: 1, carried: 3, paid: ['pop', 'treasury', 'destroy'] });
+    expect(reducer(g, { type: 'maintainBoat', index: 0, how: 'pop' })).toBe(g);
+    g = reducer(g, { type: 'undoBoatMaintain', index: 2 });
+    expect(g.board.boats).toBe(3);
+    g = reducer(reducer(g, { type: 'undoBoatMaintain', index: 0 }), { type: 'undoBoatMaintain', index: 1 });
     expect(g.board).toMatchObject({ boats: 3, tokens: 20 });
     expect(g.funding.treasury).toBe(3);
+    expect(g.boatUpkeep).toBeNull();
   });
 
   it('doesn’t charge upkeep on boats built this turn', () => {
-    let g = reducer(game('west', { tokens: 20, boats: 1 }), { type: 'buildBoats', count: 2, fromTreasury: 0 });
-    g = reducer(g, { type: 'payBoatUpkeep', keep: 5, fromTreasury: 0 });
-    expect(g.board).toMatchObject({ boats: 3, tokens: 15 });
-    expect(g.boatUpkeep).toMatchObject({ kept: 1, destroyed: 0 });
+    let g = reducer(game('west', { tokens: 20, boats: 1 }), { type: 'buildBoat', pay: 'pop' });
+    g = reducer(g, { type: 'maintainBoat', index: 0, how: 'pop' });
+    expect(g.boatUpkeep?.carried).toBe(1);
+    expect(reducer(g, { type: 'maintainBoat', index: 1, how: 'pop' })).toBe(g);
+    expect(g.board).toMatchObject({ boats: 2, tokens: 17 });
+  });
+
+  it('refuses upkeep the map or treasury can’t pay', () => {
+    const g = game('west', { tokens: 0, treasury: 0, boats: 1 });
+    expect(reducer(g, { type: 'maintainBoat', index: 0, how: 'pop' })).toBe(g);
+    expect(reducer(g, { type: 'maintainBoat', index: 0, how: 'treasury' })).toBe(g);
+    expect(reducer(g, { type: 'maintainBoat', index: 0, how: 'destroy' }).board.boats).toBe(0);
   });
 
   it('forgets a later turn’s boats when the turn is corrected, and loads saved ones', () => {
-    let g = reducer(game('west', { tokens: 20 }), { type: 'setTurn', turn: 3 });
-    g = reducer(g, { type: 'buildBoats', count: 1, fromTreasury: 0 });
-    expect(reducer(g, { type: 'setTurn', turn: 2 }).boatBuild).toBeNull();
-    expect(loadTurns({ turn: 3, boatBuild: g.boatBuild }).boatBuild).toEqual(g.boatBuild);
-    expect(loadTurns({ turn: 3, boatUpkeep: { turn: 3, kept: 1, destroyed: 0, map: 1, treasury: 0 } }).boatUpkeep).toEqual({ turn: 3, kept: 1, destroyed: 0, map: 1, treasury: 0 });
+    let g = reducer(game('west', { tokens: 20, boats: 1 }), { type: 'setTurn', turn: 3 });
+    g = reducer(reducer(g, { type: 'buildBoat', pay: 'pop' }), { type: 'maintainBoat', index: 0, how: 'pop' });
+    const back = reducer(g, { type: 'setTurn', turn: 2 });
+    expect(back.boatBuild).toBeNull();
+    expect(back.boatUpkeep).toBeNull();
+    expect(loadTurns({ turn: 3, boatBuild: g.boatBuild, boatUpkeep: g.boatUpkeep })).toMatchObject({ boatBuild: g.boatBuild, boatUpkeep: g.boatUpkeep });
+    // A save from before boats had a row each loads without them.
+    expect(loadTurns({ turn: 3, boatBuild: { turn: 3, count: 2, map: 4, treasury: 0 } }).boatBuild).toBeNull();
   });
 });
 

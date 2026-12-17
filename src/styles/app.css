@@ -2904,3 +2904,67 @@ a.btn {
 .age-check .bad {
   font-weight: 700;
 }
+
+/* Boats: one line a boat. */
+.field.boats {
+  display: block;
+  padding: 8px 0 4px;
+}
+
+.boats-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 2px;
+}
+
+.boats-head .hint {
+  font-size: 12px;
+}
+
+.boat-row {
+  display: grid;
+  grid-template-columns: 58px 0.8fr 1.6fr 0.8fr;
+  gap: 6px;
+  align-items: center;
+  padding: 5px 0;
+  border-top: 1px solid var(--line);
+}
+
+.boat-row-keep {
+  grid-template-columns: 58px repeat(3, minmax(0, 1fr));
+}
+
+.boat-row .btn {
+  height: 36px;
+  min-height: 0;
+  padding: 0 2px;
+  font-size: 13px;
+  line-height: 1.1;
+}
+
+.boat-label {
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.btn-danger-text {
+  color: var(--bad);
+}
+
+.boat-done {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 5px 0;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+
+.boat-done .btn {
+  height: 36px;
+  min-height: 0;
+}
