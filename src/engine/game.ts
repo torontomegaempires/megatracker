@@ -117,6 +117,10 @@ export interface GameState {
   built: { turn: number; sites: number; wilderness: number; tokens: number; treasury: number } | null;
   /** Cities reduced for lack of support this turn, and the tokens they left on the map. */
   reduced: { turn: number; cities: number; tokens: number } | null;
+  /** Boats built this turn, and the population and treasury tokens they cost. */
+  boatBuild: { turn: number; count: number; map: number; treasury: number } | null;
+  /** Boat upkeep this turn: boats kept and what they cost, and boats destroyed instead. */
+  boatUpkeep: { turn: number; kept: number; destroyed: number; map: number; treasury: number } | null;
   /**
    * In a shared game, this turn ended and waiting for the rest of the table: the marker's space
    * and score to record when the turn moves on. Undone until then.
@@ -256,6 +260,10 @@ export function loadGoal(saved: unknown, block: BlockId): string[] {
 /** Turns run from 1 up to this, the most Mega Games accepts. */
 /** Boats a player can have on the map. */
 export const MAX_BOATS = 4;
+/** Boats that can be built in one turn, so building and destroying boats can't burn treasury. */
+export const BOATS_PER_TURN = 4;
+/** Population or treasury tokens to build a boat; keeping one afterwards costs 1 a turn. */
+export const BOAT_TOKENS = 2;
 export const MAX_TURN = 60;
 
 const turnNumber = (v: unknown, fallback: number) =>
@@ -274,9 +282,11 @@ export function loadTurns(saved: {
   census?: unknown;
   built?: unknown;
   reduced?: unknown;
+  boatBuild?: unknown;
+  boatUpkeep?: unknown;
   ended?: unknown;
   movedOn?: unknown;
-}): Pick<GameState, 'turn' | 'setOn' | 'turns' | 'taxed' | 'expanded' | 'census' | 'built' | 'reduced' | 'ended' | 'movedOn'> {
+}): Pick<GameState, 'turn' | 'setOn' | 'turns' | 'taxed' | 'expanded' | 'census' | 'built' | 'reduced' | 'boatBuild' | 'boatUpkeep' | 'ended' | 'movedOn'> {
   const turn = turnNumber(saved.turn, 1);
   const on = (saved.setOn ?? {}) as Partial<Record<keyof SetOn, unknown>>;
   const setOn: SetOn = {
@@ -326,6 +336,24 @@ export function loadTurns(saved: {
     rt !== null && rt >= 1 && rt <= turn && rc !== null && rc >= 1 && rk !== null && rk >= 0
       ? { turn: Math.round(rt), cities: Math.round(rc), tokens: Math.round(rk) }
       : null;
+  const bb = (saved.boatBuild ?? {}) as Record<string, unknown>;
+  const bbValues = [bb.turn, bb.count, bb.map, bb.treasury].map(num);
+  const boatBuild =
+    bbValues.every((v) => v !== null && v >= 0) && bbValues[0]! >= 1 && bbValues[0]! <= turn && bbValues[1]! >= 1
+      ? (() => {
+          const [t, count, map, treasury] = bbValues.map((v) => Math.round(v!));
+          return { turn: t, count: Math.min(BOATS_PER_TURN, count), map, treasury };
+        })()
+      : null;
+  const bu = (saved.boatUpkeep ?? {}) as Record<string, unknown>;
+  const buValues = [bu.turn, bu.kept, bu.destroyed, bu.map, bu.treasury].map(num);
+  const boatUpkeep =
+    buValues.every((v) => v !== null && v >= 0) && buValues[0]! >= 1 && buValues[0]! <= turn
+      ? (() => {
+          const [t, kept, destroyed, map, treasury] = buValues.map((v) => Math.round(v!));
+          return { turn: t, kept, destroyed, map, treasury };
+        })()
+      : null;
   return {
     turn,
     setOn,
@@ -335,6 +363,8 @@ export function loadTurns(saved: {
     census: census && { turn: census.turn, count: Math.min(TOKEN_POOL, census.n) },
     built,
     reduced,
+    boatBuild,
+    boatUpkeep,
     ended,
     movedOn: moved !== null && moved >= 1 ? Math.min(turn, Math.round(moved)) : null,
   };
@@ -440,6 +470,8 @@ export function newGame(block: BlockId, playerCount: number, buildings = false, 
     census: null,
     built: null,
     reduced: null,
+    boatBuild: null,
+    boatUpkeep: null,
     ended: null,
     movedOn: null,
   };
@@ -501,8 +533,12 @@ export type Action =
   | { type: 'expand'; added: number }
   /** Takes back this turn's expansion. */
   | { type: 'undoExpand' }
-  /** The census: population on the map is `count`. */
-  | { type: 'takeCensus'; count: number };
+  /** Boats built: `count` at 2 tokens each, `fromTreasury` of them paid from treasury and the rest from the map. */
+  | { type: 'buildBoats'; count: number; fromTreasury: number }
+  | { type: 'undoBoatBuild' }
+  /** Boat upkeep: `keep` of last turn's boats stay at 1 token each (`fromTreasury` from treasury); the rest are destroyed. */
+  | { type: 'payBoatUpkeep'; keep: number; fromTreasury: number }
+  | { type: 'undoBoatUpkeep' };
 
 function addCredits(a: Credits, b: Partial<Credits>): Credits {
   const out = { ...a };
@@ -605,6 +641,30 @@ function unbuild(state: GameState): GameState {
   };
 }
 
+/** The board before this turn's boats were built: their tokens back on the map and in treasury. */
+function unbuildBoats(state: GameState): GameState {
+  const b = state.boatBuild;
+  if (!b || b.turn !== state.turn) return state;
+  return {
+    ...state,
+    board: { ...state.board, boats: Math.max(0, state.board.boats - b.count), tokens: state.board.tokens + b.map },
+    funding: { ...state.funding, treasury: state.funding.treasury + b.treasury },
+    boatBuild: null,
+  };
+}
+
+/** The board before this turn's boat upkeep: the boats it destroyed back, and what it cost. */
+function unupkeep(state: GameState): GameState {
+  const u = state.boatUpkeep;
+  if (!u || u.turn !== state.turn) return state;
+  return {
+    ...state,
+    board: { ...state.board, boats: Math.min(MAX_BOATS, state.board.boats + u.destroyed), tokens: state.board.tokens + u.map },
+    funding: { ...state.funding, treasury: state.funding.treasury + u.treasury },
+    boatUpkeep: null,
+  };
+}
+
 function apply(state: GameState, action: Action): GameState {
   switch (action.type) {
     case 'endTurn':
@@ -675,27 +735,67 @@ function apply(state: GameState, action: Action): GameState {
         reduced: null,
       };
     }
+    case 'buildBoats': {
+      // A second build replaces the first. Boats can't pass the most you can have, or 4 in a turn.
+      const base = unbuildBoats(state);
+      const count = Math.max(0, Math.min(BOATS_PER_TURN, Math.round(action.count)));
+      if (count === 0) return base;
+      if (base.board.boats + count > MAX_BOATS) return state;
+      const cost = count * BOAT_TOKENS;
+      const treasury = Math.max(0, Math.min(Math.round(action.fromTreasury), cost, base.funding.treasury));
+      const map = cost - treasury;
+      if (map > base.board.tokens) return state;
+      return {
+        ...base,
+        board: { ...base.board, boats: base.board.boats + count, tokens: base.board.tokens - map },
+        funding: { ...base.funding, treasury: base.funding.treasury - treasury },
+        boatBuild: { turn: state.turn, count, map, treasury },
+        setOn: { cities: state.setOn.cities, tokens: map > 0 ? state.turn : state.setOn.tokens, treasury: treasury > 0 ? state.turn : state.setOn.treasury },
+      };
+    }
+    case 'undoBoatBuild':
+      return unbuildBoats(state);
+    case 'payBoatUpkeep': {
+      const base = unupkeep(state);
+      const carried = base.board.boats - (base.boatBuild?.turn === base.turn ? base.boatBuild.count : 0);
+      if (carried <= 0) return base;
+      const kept = Math.max(0, Math.min(carried, Math.round(action.keep)));
+      const treasury = Math.max(0, Math.min(Math.round(action.fromTreasury), kept, base.funding.treasury));
+      const map = kept - treasury;
+      if (map > base.board.tokens) return state;
+      return {
+        ...base,
+        board: { ...base.board, boats: base.board.boats - (carried - kept), tokens: base.board.tokens - map },
+        funding: { ...base.funding, treasury: base.funding.treasury - treasury },
+        boatUpkeep: { turn: state.turn, kept, destroyed: carried - kept, map, treasury },
+        setOn: { cities: state.setOn.cities, tokens: map > 0 ? state.turn : state.setOn.tokens, treasury: treasury > 0 ? state.turn : state.setOn.treasury },
+      };
+    }
+    case 'undoBoatUpkeep':
+      return unupkeep(state);
     case 'expand': {
       // Tokens come from stock, so no more than stock holds; expanding again replaces the first.
       const back = state.expanded?.turn === state.turn ? state.expanded.added : 0;
       const tokens = Math.max(0, state.board.tokens - back);
       const stock = Math.max(0, TOKEN_POOL - tokens - state.funding.treasury);
       const added = Math.max(0, Math.min(stock, Math.round(action.added)));
+      // Population on the map after expansion is the census, which sets the order of movement.
       return {
         ...state,
         board: { ...state.board, tokens: tokens + added },
         expanded: { turn: state.turn, added },
+        census: { turn: state.turn, count: tokens + added },
         setOn: { ...state.setOn, tokens: state.turn },
       };
     }
     case 'undoExpand': {
       if (state.expanded?.turn !== state.turn) return state;
-      return { ...state, board: { ...state.board, tokens: Math.max(0, state.board.tokens - state.expanded.added) }, expanded: null };
-    }
-    case 'takeCensus': {
-      const count = Math.max(0, Math.min(TOKEN_POOL, Math.round(action.count)));
-      // Counting confirms population even when it hasn't changed.
-      return { ...state, board: { ...state.board, tokens: count }, census: { turn: state.turn, count }, setOn: { ...state.setOn, tokens: state.turn } };
+      return {
+        ...state,
+        board: { ...state.board, tokens: Math.max(0, state.board.tokens - state.expanded.added) },
+        expanded: null,
+        census: state.census?.turn === state.turn ? null : state.census,
+      };
     }
     case 'setTurn': {
       const turn = turnNumber(action.turn, state.turn);
@@ -711,6 +811,8 @@ function apply(state: GameState, action: Action): GameState {
         census: kept(state.census),
         built: kept(state.built),
         reduced: kept(state.reduced),
+        boatBuild: kept(state.boatBuild),
+        boatUpkeep: kept(state.boatUpkeep),
         ended: state.ended?.turn === turn ? state.ended : null,
         movedOn: state.movedOn === null ? null : Math.min(turn, state.movedOn),
       };
