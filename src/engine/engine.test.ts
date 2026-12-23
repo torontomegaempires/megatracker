@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BLOCKS, blockParts, buildingsIn, nationsByAst, commoditiesFor, contrastRatio, nationByName, RULES, rulesFor, sameGame, SPECIAL_BUILDINGS, TOP_BLOCKS } from '../data';
+import { BLOCKS, blockParts, buildingsIn, nationsByAst, commoditiesFor, commodityById, contrastRatio, nationByName, nationsIn, RULES, rulesFor, sameGame, SPECIAL_BUILDINGS, TOP_BLOCKS } from '../data';
 import { choiceReady, choiceTap } from './credits';
 import type { GameState } from './game';
 import { heritageOffer, loadBuildings, loadFunding, loadHeritage, loadGoal, loadView, newGame, PLAYER_COUNTS, playerCountLabel, reducer, zeroCredits } from './game';
@@ -75,16 +75,17 @@ describe('setup', () => {
     expect(blockParts('west')).toEqual(['west']);
     for (const box of ['fenorth', 'fesouth'] as const) {
       expect(rulesFor(box)).toBe(RULES.fe);
-      expect(commoditiesFor(box, 5)).toEqual(commoditiesFor('fareast', 5));
-      expect(buildingsIn(box)).toHaveLength(5);
-      for (const b of buildingsIn(box)) expect(buildingsIn('fareast')).toContain(b);
+      expect(nationsIn(box)).toHaveLength(5);
+      for (const n of nationsIn(box)) expect(nationsIn('fareast')).toContain(n);
+      // Every Far East game uses all twelve buildings, whoever is playing.
+      expect(buildingsIn(box)).toEqual(buildingsIn('fareast'));
       expect(heritageOffer(box, 3)).toBe('always');
       expect(newGame(box, 4).heritage.has).toBe(true);
       expect(heritageOffer(box, 5)).toBeNull();
       expect(sameGame(box, 'fareast')).toBe(true);
     }
-    expect(buildingsIn('fenorth').map((b) => b.civ)).toEqual(['Heian', 'Ming', 'Mongol', 'Song', 'Tang']);
-    expect(buildingsIn('fesouth').map((b) => b.civ)).toEqual(['Đại Việt', 'Khmer', 'Majapahit', 'Srivijaya', 'Sulawesi']);
+    expect(nationsIn('fenorth').map((b) => b.civ)).toEqual(['Heian', 'Ming', 'Mongol', 'Song', 'Tang']);
+    expect(nationsIn('fesouth').map((b) => b.civ)).toEqual(['Đại Việt', 'Khmer', 'Majapahit', 'Srivijaya', 'Sulawesi']);
     expect(sameGame('fenorth', 'fesouth')).toBe(false);
     expect(sameGame('west', 'east')).toBe(false);
   });
@@ -324,6 +325,15 @@ describe('trade hand', () => {
     expect(commoditiesFor('fareast', 7).map((c) => c.name)).not.toContain('Fruit'); // 7–8
     expect(commoditiesFor('fareast', 10).map((c) => c.name)).toContain('Fruit'); // 10–11
 
+    // North on its own uses the same cards; South has its own.
+    expect(commoditiesFor('fenorth', 5)).toEqual(fe);
+    expect(commoditiesFor('fesouth', 5).map((c) => [c.name, c.value, c.max])).toEqual([
+      ['Nuts', 1, 9], ['Roots', 1, 10], ['Reed', 2, 8], ['Clay', 2, 8], ['Leather', 3, 9], ['Mudbrick', 3, 8],
+      ['Rice', 4, 7], ['Sugar', 4, 8], ['Yak', 5, 7], ['Poultry', 5, 6], ['Tin', 6, 5], ['Lead', 6, 6],
+      ['Cloves', 7, 5], ['Nutmeg', 7, 6], ['Ruby', 8, 5], ['Obsidian', 8, 4], ['Gold', 9, 5], ['Amber', 9, 4],
+    ]);
+    for (const c of commoditiesFor('fesouth', 3)) expect(commodityById(c.id)).toBe(c);
+
     let g = newGame('fareast', 5);
     g = reducer(g, { type: 'setCommodity', id: 'fe-jade', count: 2 }); // 8 x 4
     expect(funds(g)).toBe(32);
@@ -413,6 +423,8 @@ describe('trade hand', () => {
   it('raises the hand limit with Roadbuilding, including one being bought', () => {
     expect(handLimit(newGame('west', 0))).toBe(8);
     expect(handLimit(consider(newGame('west', 0), 'Roadbuilding'))).toBe(9);
+    // One more card with 12 or more players.
+    expect([10, 12, 13, 15].map((n) => handLimit(newGame('mega', n)))).toEqual([8, 9, 9, 9]);
     expect(handLimit({ ...newGame('fareast', 5), owned: ['Horsemanship'] })).toBe(7);
     expect(handLimit({ ...newGame('fareast', 5), owned: ['Paper Money', 'Postal System'] })).toBe(10);
   });
@@ -471,8 +483,11 @@ describe('special buildings', () => {
     expect(buildingsIn('mega')).toHaveLength(18);
     expect(buildingsIn('mega')).toEqual(expect.arrayContaining([...buildingsIn('west'), ...buildingsIn('east')]));
     expect(buildingsIn('fareast').map((b) => b.civ)).toContain('Heian');
-    expect(buildingsIn('fareast')).toHaveLength(11);
-    expect(buildingsIn('fareast').map((b) => b.id)).not.toContain('tibet');
+    expect(buildingsIn('fareast')).toHaveLength(12);
+    expect(nationsIn('fareast')).toHaveLength(11);
+    expect(nationsIn('fareast').map((b) => b.id)).toContain('tibet');
+    expect(nationsIn('fareast').map((b) => b.id)).not.toContain('zhangzhung'); // only a building there
+    for (const b of ['west', 'east', 'mega'] as const) expect(nationsIn(b)).toEqual(buildingsIn(b));
     expect(buildingsIn('fareast').find((b) => b.id === 'ming')?.name).toBe('Forbidden City of Beijing');
     const fe = withBuildings('fareast');
     expect(reducer(fe, { type: 'toggleSpecialBuilding' }).buildings.considering).toBe(true);
@@ -495,7 +510,7 @@ describe('special buildings', () => {
     expect(nationsByAst(buildingsIn('west')).map((b) => b.ast)).toEqual([1, 3, 5, 7, 9, 11, 13, 15, 17]);
     expect(nationsByAst(buildingsIn('east')).map((b) => b.ast)).toEqual([2, 4, 6, 8, 10, 12, 14, 16, 18]);
     expect(nationsByAst(buildingsIn('west'))[0].civ).toBe('Minoa');
-    expect(nationsByAst(buildingsIn('fareast')).map((b) => b.ast)).toEqual([1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 20]);
+    expect(nationsByAst(nationsIn('fareast')).map((b) => b.ast)).toEqual([1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21]);
   });
 
   it('costs 30, 40 or 50 by A.S.T. era and is bought with the Advances', () => {

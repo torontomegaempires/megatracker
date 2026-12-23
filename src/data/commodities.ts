@@ -45,6 +45,11 @@ const COLORS: Record<string, string> = {
   'fe-porcelain': '#2f5aa8', 'fe-silk': '#ededed', 'fe-fruit': '#e2532a', 'fe-lumber': '#a86e3c',
   'fe-paper': '#efe6d2', 'fe-oil': '#c8d82a', 'fe-swine': '#e0a0a0', 'fe-mercury': '#a8b0b8',
   'fe-cinnamon': '#8b4a22', 'fe-marble': '#e8eaf0', 'fe-ivory': '#e8e0cc',
+  'fe-nuts': '#a06a3a', 'fe-roots': '#c8a878', 'fe-reed': '#a8b060', 'fe-clay': '#7a86a0',
+  'fe-leather': '#7a4a28', 'fe-mudbrick': '#b08058', 'fe-rice': '#f0ead8', 'fe-sugar': '#b8893a',
+  'fe-yak': '#4a3a30', 'fe-poultry': '#d8a060', 'fe-tin': '#9ca0ac', 'fe-lead': '#55565c',
+  'fe-cloves': '#6a3a24', 'fe-nutmeg': '#a87848', 'fe-ruby': '#b0203a', 'fe-obsidian': '#2a2a2c',
+  'fe-gold': '#f0b020', 'fe-amber': '#c88418',
 };
 
 const ON_DARK = '#ffffff';
@@ -136,7 +141,7 @@ function westEastDecksFor(block: 'west' | 'east' | 'mega', playerCount: number):
 }
 
 /**
- * The Far East has its own cards: some share a name with a West/East commodity but not its
+ * The Far East's own cards, from the North box, which games of 6 or more also use: some share a name with a West/East commodity but not its
  * face value (Fish, Tea, Jade), so its ids carry an "fe-" prefix.
  */
 const FAR_EAST: Commodity[] = (
@@ -162,6 +167,30 @@ const FAR_EAST: Commodity[] = (
   ] as Row[]
 ).map((r) => c(r, `fe-${r[0].toLowerCase()}`));
 
+/** The South box's cards, used only when it is played on its own, with 3-5 players. */
+const FAR_EAST_SOUTH: Commodity[] = (
+  [
+    ['Nuts', 1, 9],
+    ['Roots', 1, 10],
+    ['Reed', 2, 8],
+    ['Clay', 2, 8],
+    ['Leather', 3, 9],
+    ['Mudbrick', 3, 8],
+    ['Rice', 4, 7],
+    ['Sugar', 4, 8],
+    ['Yak', 5, 7],
+    ['Poultry', 5, 6],
+    ['Tin', 6, 5],
+    ['Lead', 6, 6],
+    ['Cloves', 7, 5],
+    ['Nutmeg', 7, 6],
+    ['Ruby', 8, 5],
+    ['Obsidian', 8, 4],
+    ['Gold', 9, 5],
+    ['Amber', 9, 4],
+  ] as Row[]
+).map((r) => c(r, `fe-${r[0].toLowerCase()}`));
+
 /** The Far East's extra set per stack, used only with 9-11 players. */
 const FAR_EAST_ADDITIONAL: Commodity[] = (
   [
@@ -178,7 +207,7 @@ const FAR_EAST_ADDITIONAL: Commodity[] = (
 ).map((r) => c(r, `fe-${r[0].toLowerCase()}`));
 
 const ALL = new Map<string, Commodity>(
-  [...WE_TABLE.map(([name, value]) => c([name, value, 0])), ...FAR_EAST, ...FAR_EAST_ADDITIONAL].map((x) => [x.id, x]),
+  [...WE_TABLE.map(([name, value]) => c([name, value, 0])), ...FAR_EAST, ...FAR_EAST_SOUTH, ...FAR_EAST_ADDITIONAL].map((x) => [x.id, x]),
 );
 
 export function commodityById(id: string): Commodity | undefined {
@@ -187,9 +216,10 @@ export function commodityById(id: string): Commodity | undefined {
 
 /** Commodities in this game's deck, by value. */
 export function commoditiesFor(block: BlockId, playerCount: number): Commodity[] {
-  if (block === 'fareast' || block === 'fenorth' || block === 'fesouth') {
-    // The Far East adds its extra sets with 9-11 players; its table stops at 11. North and South
-    // on their own are for 3-5 players.
+  if (block === 'fesouth') return FAR_EAST_SOUTH;
+  if (block === 'fareast' || block === 'fenorth') {
+    // The Far East adds its extra sets with 9-11 players; its table stops at 11. North
+    // on its own is for 3-5 players.
     const extra = playerCount === 0 || playerCount >= 9;
     return extra ? [...FAR_EAST, ...FAR_EAST_ADDITIONAL].sort((a, b) => a.value - b.value) : FAR_EAST;
   }

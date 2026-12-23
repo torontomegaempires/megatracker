@@ -10,12 +10,12 @@ export const BASE_TAX_RATE = 2;
 /** Advances that change tax collection, by the rules a game is played under. */
 const TAX_ADVANCES = {
   we: { lower: ['Coinage'], raise: ['Coinage', 'Monarchy'], noRevolt: 'Democracy', exempt: null },
-  fe: { lower: [], raise: [], noRevolt: 'Advanced Tax System', exempt: 'School of Principle' },
+  fe: { lower: [], raise: ['Administrative System'], noRevolt: 'Advanced Tax System', exempt: 'School of Principle' },
 } as const;
 
 const taxAdvances = (state: GameState) => TAX_ADVANCES[rulesFor(state.block).rules];
 
-/** Tax rates you may choose this turn: 2, plus 1 with Coinage and 3 with Coinage or Monarchy. */
+/** Tax rates you may choose this turn: 2, plus 1 with Coinage and 3 with Coinage, Monarchy or Administrative System. */
 export function taxRates(state: GameState): number[] {
   const t = taxAdvances(state);
   const rates = [BASE_TAX_RATE];

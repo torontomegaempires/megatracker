@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { Calamity, Credits } from '../data';
-import { buildingById, buildingCost, buildingsIn, COLOR_NAMES, COLORS, ERAS, nationsByAst, rulesFor, SPECIAL_BUILDING_VP } from '../data';
+import { buildingById, buildingCost, buildingsIn, COLOR_NAMES, COLORS, ERAS, nationsByAst, nationsIn, rulesFor, SPECIAL_BUILDING_VP } from '../data';
 import { choiceCanTap, choicePrompt, choiceReady, choiceTap } from '../engine/credits';
 import { isBarred, zeroCredits } from '../engine/game';
 import { calamityDescription, chainDiscount, cost, creditFor, potentialCities } from '../engine/selectors';
@@ -434,7 +434,7 @@ export function NationSheet({ onClose, subtitle = 'In A.S.T. order' }: { onClose
   return (
     <Sheet title="Choose nation" subtitle={subtitle} onClose={onClose}>
       <NationList
-        nations={nationsByAst(buildingsIn(game.block))}
+        nations={nationsByAst(nationsIn(game.block))}
         selected={game.buildings.civ || undefined}
         onPick={(n) => {
           dispatch({ type: 'setBuildings', buildings: { civ: n.id } });

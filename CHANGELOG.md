@@ -14,6 +14,18 @@ The live version shows in the app (Menu, and About) and at `/version.json` on th
 - Creating a shared game now offers Sign in to Mega Games right under the game name, and it no longer waits for your name and nation to be filled in.
 - After you sign in to Mega Games, Create a shared game lists your group's players so you can tap which one you are, or type a different name. The name you used last time is filled in for you.
 
+### Fixed
+- The Far East now follows the draft rulebooks:
+  - A game with only the South box uses South's own commodity cards, from Nuts to Amber.
+  - You can choose Tibet, the eleventh nation. Zhangzhung is no longer offered as a nation, but its building still is, and North and South games now offer all 12 special buildings.
+  - The Expert A.S.T.'s last age needs all 15 Advances priced under 100, not 17, so you can reach it.
+  - The Pinnacle Temple counts as a city toward A.S.T. requirements.
+  - Administrative System lets you collect tax at rate 3.
+  - Pirate Invasion has two secondary victims with 5 or more players.
+- Drawn calamities are listed in the right order: in each stack, the non-tradeable one comes before the tradeable one.
+- With 12 or more players, the hand limit starts at 9 cards instead of 8.
+- In shared games with 12 or more players, two players from different trade blocks who reach the Late Iron Age both get the 5 VP bonus.
+
 ## [0.16.0] - 2026-12-16
 
 ### Added

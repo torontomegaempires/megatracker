@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import type { SpecialBuilding } from '../data';
-import { BLOCKS, buildingById, buildingsIn, nationByName, nationsByAst, sameGame } from '../data';
+import { BLOCKS, buildingById, nationByName, nationsByAst, nationsIn, sameGame } from '../data';
 import type { GameState } from '../engine/game';
 import { newGame, playerCountLabel } from '../engine/game';
 import type { SharedAstMode } from '../engine/standings';
@@ -153,7 +153,7 @@ function Standings({ view, onEndTurn }: { view: TableView; onEndTurn: () => void
           />
         ))}
       </ol>
-      <p className="muted shared-formula">Score: Advance VP + cities + 5 per A.S.T. space moved + special-building VP + 5 for reaching the Late Iron Age alone.</p>
+      <p className="muted shared-formula">Score: Advance VP + cities + 5 per A.S.T. space moved + special-building VP + 5 for reaching the Late Iron Age alone{view.block === 'mega' && view.playerCount >= 12 && ' (or two players, one from each trade block)'}.</p>
 
       {error && (
         <p className="shared-error" role="alert">
@@ -410,7 +410,7 @@ function ShareCode({ code }: { code: string }) {
 /** The nations of this game still free to pick, in A.S.T. order: those no one at the table has taken. */
 export function freeNations(block: GameState['block'], taken: string[]): SpecialBuilding[] {
   const takenIds = new Set(taken.map((t) => nationByName(t)?.id ?? t.trim().toLowerCase()));
-  return nationsByAst(buildingsIn(block)).filter((n) => !takenIds.has(n.id) && !takenIds.has(n.civ.toLowerCase()));
+  return nationsByAst(nationsIn(block)).filter((n) => !takenIds.has(n.id) && !takenIds.has(n.civ.toLowerCase()));
 }
 
 function PlayerFields({

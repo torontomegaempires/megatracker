@@ -101,6 +101,18 @@ export function vpForPrice(price: number): 1 | 3 | 6 {
   return price >= 200 ? 6 : price >= 100 ? 3 : 1;
 }
 
+/** Corrections to the generated calamity texts, by calamity name. */
+const CALAMITY_TEXT: Record<RuleSet, Record<string, Partial<Pick<CalamityDef, 'description' | 'descriptionFewPlayers'>>>> = {
+  we: {},
+  fe: {
+    // With 5 or more players there are two secondary victims, not one as with 3-4.
+    'Pirate Invasion': {
+      description:
+        'The beneficiary selects 2 of your coastal cities to replace with pirate cities. If you have cities in areas with a pirate ship, 1 additional city is replaced. You select 1 city from each of two secondary victims, not the beneficiary, and replace them with pirate cities. All selected cities must be from areas with a river or pirate ship if possible, otherwise any coastal areas.',
+    },
+  },
+};
+
 /** Main rules text; trade, special and bonus effects are shown separately. */
 function defaultDescription(a: AdvanceDef): string {
   return a.description ?? a.shortDescription ?? '';
@@ -137,7 +149,7 @@ function build(rules: RuleSet, defs: AdvanceDef[], calDefs: CalamityDef[]): Rule
     }
   }
 
-  const calamities: Calamity[] = calDefs.map((c) => ({ ...c, advances: [] }));
+  const calamities: Calamity[] = calDefs.map((c) => ({ ...c, ...CALAMITY_TEXT[rules][c.name], advances: [] }));
   const calByName = new Map(calamities.map((c) => [c.name, c]));
   for (const i of interactions.filter((x) => x.block === rules)) {
     const a = byName.get(i.advance);
@@ -196,17 +208,26 @@ export function sameGame(a: BlockId, b: BlockId): boolean {
 }
 
 /**
- * The nations (and so the special buildings) in this game. The West has the nine odd A.S.T.
- * numbers and The East the nine even ones; Mega Empires has all eighteen. The Far East has no
- * Tibet; its North and South boxes have five nations each.
+ * The special buildings in this game: its nations' own in The West, The East and Mega Empires.
+ * Every Far East game uses all twelve, whichever nations are playing.
  */
 export function buildingsIn(block: BlockId): SpecialBuilding[] {
+  return BLOCKS[block].rules === 'fe' ? buildingsFor('fe') : nationsIn(block);
+}
+
+/**
+ * The nations to choose from in this game, each by its building. The West has the nine odd A.S.T.
+ * numbers and The East the nine even ones; Mega Empires has all eighteen. The Far East's North
+ * and South boxes have five nations each, with Tibet the eleventh in the two together; Zhangzhung
+ * is only a building there.
+ */
+export function nationsIn(block: BlockId): SpecialBuilding[] {
   const all = buildingsFor(BLOCKS[block].rules);
   const nations = BLOCKS[block].nations;
   if (nations) return all.filter((b) => nations.includes(b.id));
   if (block === 'west') return all.filter((b) => b.ast % 2 === 1);
   if (block === 'east') return all.filter((b) => b.ast % 2 === 0);
-  if (BLOCKS[block].rules === 'fe') return all.filter((b) => b.id !== 'tibet');
+  if (BLOCKS[block].rules === 'fe') return all.filter((b) => b.id !== 'zhangzhung');
   return all;
 }
 

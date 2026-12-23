@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { RULES } from '../data';
 import { newGame, reducer } from './game';
 import type { SeatSnapshot } from './standings';
-import { ageOfSpace, astMove, astTrack, cleanSnapshot, qualifiedAge, scoreSeat, snapshotOf, standings } from './standings';
+import { ageOfSpace, astMove, astTrack, cleanSnapshot, qualifiedAge, scoreSeat, snapshotOf, standings, tradeBlock } from './standings';
 
 const we = RULES.we.advances;
 const byPrice = (min: number, max: number) => we.filter((a) => a.price >= min && a.price <= max);
@@ -40,7 +40,7 @@ describe('shared game scores', () => {
 
 describe('solo A.S.T. bonus', () => {
   it('gives 5 VP to the only nation in the Late Iron Age', () => {
-    const rows = standings('west', 'basic', [seat('Rome', { astPosition: 16 }), seat('Egypt', { astPosition: 15 })]);
+    const rows = standings('west', 'basic', [seat('Rome', { astPosition: 16 }), seat('Egypt', { astPosition: 15 })], 9);
     expect(rows[0].nation).toBe('Rome');
     expect(rows[0].score.soloAstBonus).toBe(5);
     expect(rows[0].score.total).toBe(75 + 5);
@@ -48,19 +48,53 @@ describe('solo A.S.T. bonus', () => {
   });
 
   it('gives no bonus when two nations reach it', () => {
-    const rows = standings('west', 'basic', [seat('Rome', { astPosition: 16 }), seat('Egypt', { astPosition: 17 })]);
+    const rows = standings('west', 'basic', [seat('Rome', { astPosition: 16 }), seat('Egypt', { astPosition: 17 })], 9);
     expect(rows.every((r) => r.score.soloAstBonus === 0)).toBe(true);
   });
 
   it('gives no bonus when nobody reaches it', () => {
-    const rows = standings('west', 'basic', [seat('Rome', { astPosition: 15 })]);
+    const rows = standings('west', 'basic', [seat('Rome', { astPosition: 15 })], 9);
     expect(rows[0].score.soloAstBonus).toBe(0);
+  });
+});
+
+describe('A.S.T. bonus with trade blocks', () => {
+  const late = (...nations: string[]) => nations.map((n) => seat(n, { astPosition: 16 }));
+  const winners = (block: 'mega' | 'west', players: number, ...nations: string[]) =>
+    standings(block, 'basic', late(...nations), players)
+      .filter((r) => r.score.soloAstBonus > 0)
+      .map((r) => r.nation)
+      .sort();
+
+  it('goes to two players from different blocks with 12 or more players', () => {
+    expect(winners('mega', 12, 'Rome', 'Persia')).toEqual(['Persia', 'Rome']);
+    expect(winners('mega', 15, 'Rome')).toEqual(['Rome']);
+  });
+
+  it('goes to nobody for two in the same block, more than two, or fewer than 12 players', () => {
+    expect(winners('mega', 12, 'Rome', 'Hatti')).toEqual([]);
+    expect(winners('mega', 12, 'Rome', 'Hatti', 'Persia')).toEqual([]);
+    expect(winners('mega', 10, 'Rome', 'Persia')).toEqual([]);
+    expect(winners('mega', 12, 'Rome', 'Atlantis')).toEqual([]);
+  });
+
+  it('puts Assyria and Egypt in the East block at the player counts that move them', () => {
+    expect([12, 13, 14, 15, 16, 17, 18].map((n) => tradeBlock('mega', n, 'Assyria'))).toEqual(['east', 'east', 'east', 'east', 'east', 'west', 'west']);
+    expect([12, 13, 14, 15].map((n) => tradeBlock('mega', n, 'Egypt'))).toEqual(['west', 'east', 'east', 'west']);
+    expect(tradeBlock('mega', 11, 'Rome')).toBeNull();
+    expect(winners('mega', 12, 'Assyria', 'Rome')).toEqual(['Assyria', 'Rome']);
+  });
+
+  it('counts the seats at the table when there are more than the range starts at', () => {
+    const others = ['Minoa', 'Celt', 'Carthage', 'Hatti', 'Iberia', 'Hellas', 'Egypt', 'Saba', 'Maurya', 'Babylon', 'Dravidia', 'Kushan', 'Persia', 'Nubia', 'Indus'];
+    const rows = standings('mega', 'basic', [...late('Assyria', 'Rome'), ...others.map((n) => seat(n))], 15); // 17 seats
+    expect(rows.every((r) => r.score.soloAstBonus === 0)).toBe(true);
   });
 });
 
 describe('standings', () => {
   it('ranks by score, with ties sharing a rank', () => {
-    const rows = standings('west', 'basic', [seat('Rome', { cities: 2 }), seat('Egypt', { cities: 5 }), seat('Hatti', { cities: 2 })]);
+    const rows = standings('west', 'basic', [seat('Rome', { cities: 2 }), seat('Egypt', { cities: 5 }), seat('Hatti', { cities: 2 })], 9);
     expect(rows.map((r) => [r.nation, r.rank])).toEqual([
       ['Egypt', 1],
       ['Hatti', 2],
@@ -74,21 +108,47 @@ describe('A.S.T. era reached', () => {
 
   it('needs the cities as well as the Advances', () => {
     const three = adv(names(byPrice(0, 99), 3));
-    expect(qualifiedAge('basic', three, 2).abbr).toBe('EBA');
-    expect(qualifiedAge('basic', three, 3).abbr).toBe('MBA');
-    expect(qualifiedAge('basic', [], 0).abbr).toBe('SA');
+    expect(qualifiedAge('basic', 'we', three, 2).abbr).toBe('EBA');
+    expect(qualifiedAge('basic', 'we', three, 3).abbr).toBe('MBA');
+    expect(qualifiedAge('basic', 'we', [], 0).abbr).toBe('SA');
   });
 
   it('stops at the first age not met', () => {
     // Three Advances priced 200+ meet the later ages' Advance needs, but 2 cities stop at EBA.
     const big = adv(names(byPrice(200, 999), 3));
-    expect(qualifiedAge('basic', big, 2).abbr).toBe('EBA');
-    expect(qualifiedAge('basic', big, 5).abbr).toBe('LIA');
+    expect(qualifiedAge('basic', 'we', big, 2).abbr).toBe('EBA');
+    expect(qualifiedAge('basic', 'we', big, 5).abbr).toBe('LIA');
   });
 
   it('uses the expert table', () => {
-    expect(qualifiedAge('expert', [], 2).abbr).toBe('SA');
-    expect(qualifiedAge('expert', [], 3).abbr).toBe('EBA');
+    expect(qualifiedAge('expert', 'we', [], 2).abbr).toBe('SA');
+    expect(qualifiedAge('expert', 'we', [], 3).abbr).toBe('EBA');
+  });
+});
+
+describe('The Far East’s eras', () => {
+  const fe = RULES.fe.advances;
+  const cheap = fe.filter((a) => a.vp === 1);
+  const temple = fe.find((a) => a.name === 'The Pinnacle Temple')!;
+
+  it('reaches the last Expert age with all 15 of its Advances under 100', () => {
+    expect(cheap).toHaveLength(15);
+    const rest = fe.filter((a) => a.vp === 6 && a !== temple).slice(0, 7); // 15 + 42 = 57 VP
+    expect(qualifiedAge('expert', 'fe', [...cheap, ...rest], 6).abbr).toBe('LIA');
+    expect(qualifiedAge('expert', 'fe', [...cheap.slice(1), ...rest], 6).abbr).toBe('EIA');
+  });
+
+  it('counts The Pinnacle Temple as a city for requirements', () => {
+    expect(qualifiedAge('basic', 'fe', [temple], 1).abbr).toBe('EBA');
+    expect(qualifiedAge('basic', 'fe', [], 1).abbr).toBe('SA');
+    const g = newGame('fareast', 6);
+    const at = (astPosition: number, cities: number) => ({ ...g, owned: [temple.name], board: { ...g.board, astPosition, cities } });
+    expect(astMove(at(5, 1), 'basic', 'Tang')).toMatchObject({ to: 6, moves: true });
+    expect(astMove(at(5, 1), 'expert', 'Tang')).toMatchObject({ to: 5, next: { checks: [{ label: '3 cities', ok: false, have: 2, counting: temple.name }] } });
+    // It is not a city on the map: with none there, the Expert marker still goes back.
+    expect(astMove(at(7, 0), 'expert', 'Tang')).toMatchObject({ to: 6, noCities: true });
+    // Nor is it scored as one.
+    expect(scoreSeat('fareast', 'basic', snap({ owned: [temple.name], cities: 1 })).cities).toBe(1);
   });
 });
 
@@ -124,7 +184,7 @@ describe('A.S.T. alteration', () => {
     expect(astTrack('expert', 'Carthage')).toEqual(astTrack('expert', 'Rome'));
     // The Far East has no table yet.
     expect(astTrack('expert', 'Tang')).toEqual(astTrack('expert', null));
-    expect(ageOfSpace('expert', astTrack('expert', 'Rome'), 17).abbr).toBe('LIA');
+    expect(ageOfSpace('expert', 'we', astTrack('expert', 'Rome'), 17).abbr).toBe('LIA');
   });
 
   it('moves into the next space when its age’s requirements are met, and stays otherwise', () => {

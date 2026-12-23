@@ -81,7 +81,7 @@ describe('Mega Games mapping', () => {
     const expected = standings('west', 'expert', [
       { id: 'Rome', name: 'Ann', nation: 'Rome', snapshot: hostSnap },
       { id: 'Egypt', name: 'Bo', nation: 'Egypt', snapshot: snap({ owned: ['Pottery'], cities: 2, astPosition: 2 }) },
-    ]);
+    ], 7);
     expect(v.standings.map((r) => [r.nation, r.rank, r.score.total])).toEqual(expected.map((r) => [r.nation, r.rank, r.score.total]));
     expect(v.standings.find((r) => r.nation === 'Rome')).toMatchObject({ host: true, seat: made.seat });
 
