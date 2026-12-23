@@ -78,7 +78,7 @@ const BLOCK_OF: Record<string, BlockId> = { 'the-west': 'west', 'the-east': 'eas
 export const blockOfEdition = (slug: string): BlockId | null => BLOCK_OF[slug] ?? null;
 
 /** Editions whose Advances Mega Games knows; for the others a seat sends no Advance list. */
-const ADVANCE_EDITIONS = new Set<BlockId>(['west', 'east']);
+const ADVANCE_EDITIONS = new Set<BlockId>(['west', 'east', 'fareast', 'fenorth', 'fesouth']);
 
 /** An Advance's slug in Mega Games: its name in lower case, words joined by hyphens. */
 export const advanceSlug = (name: string) =>

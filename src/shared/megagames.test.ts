@@ -60,7 +60,10 @@ describe('Mega Games mapping', () => {
 
   it('sends the Advance list only for editions Mega Games has a catalogue for', () => {
     expect(seatUpdate(west, snap({ owned }), 9).advances).toHaveLength(3);
-    expect(seatUpdate({ ...west, block: 'fareast' }, snap({ owned }), 9).advances).toBeUndefined();
+    const farEast = RULES.fe.advances.slice(0, 2).map((a) => a.name);
+    for (const block of ['fareast', 'fenorth', 'fesouth'] as const) {
+      expect(seatUpdate({ ...west, block }, snap({ owned: farEast }), 9).advances).toEqual(farEast.map((name) => ({ advance: advanceSlug(name) })));
+    }
     expect(seatUpdate({ ...west, block: 'mega' }, snap({ owned }), 9).advances).toBeUndefined();
   });
 
