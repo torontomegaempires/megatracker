@@ -11,7 +11,8 @@ export interface Spend {
   treasury: number;
 }
 
-const BASE_HAND_LIMIT = 8;
+/** 8 cards, or 9 with 12 or more players. */
+const baseHandLimit = (playerCount: number) => (playerCount >= 12 ? 9 : 8);
 const HAND_LIMIT_CHANGES = {
   we: { Roadbuilding: 1 },
   fe: { 'Paper Money': 1, 'Postal System': 1, Horsemanship: -1 },
@@ -21,7 +22,7 @@ const HAND_LIMIT_CHANGES = {
 export function handLimit(state: GameState): number {
   const changes: Record<string, number> = HAND_LIMIT_CHANGES[rulesFor(state.block).rules];
   const names = new Set([...state.owned, ...state.considering]);
-  return [...names].reduce((limit, n) => limit + (changes[n] ?? 0), BASE_HAND_LIMIT);
+  return [...names].reduce((limit, n) => limit + (changes[n] ?? 0), baseHandLimit(state.playerCount));
 }
 
 /** Cultural Heritage and buildings marked for sacrifice: the cards that can join an incomplete set. */

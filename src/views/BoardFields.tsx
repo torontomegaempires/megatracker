@@ -3,8 +3,8 @@ import { buildingById, rulesFor } from '../data';
 import { boatCost, BOATS_PER_TURN, MAX_BOATS, staleValues, TOKEN_POOL, type BoatPay } from '../engine/game';
 import { CITY_LIMIT, cityCost, citySupport, mapFromStock, potentialCities, tokenCount } from '../engine/selectors';
 import { BASE_TAX_RATE, expansionDefault, taxDue, taxRates } from '../engine/sequence';
-import type { SharedAstMode } from '../engine/standings';
-import { astMove, checkpointScore, MAX_CITIES } from '../engine/standings';
+import type { SharedAstMode, TableSeats } from '../engine/standings';
+import { astMove, checkpointScore, MAX_CITIES, tableSeats } from '../engine/standings';
 import { Sheet } from '../components/Sheet';
 import { Segmented, Stepper } from '../components/ui';
 import { useShared } from '../state/shared';
@@ -558,20 +558,19 @@ export function useTableTurns(): boolean {
 function useRecordPhase(): (phase: 'tax' | 'census' | 'cities') => void {
   const { dispatch } = useGame();
   const table = useTableTurns();
-  const { mode, others } = useTurnScoring();
+  const { mode, seats } = useTurnScoring();
   return (phase) => {
     if (!table) return;
-    dispatch({ type: 'recordPhase', phase, at: new Date().toISOString(), score: (s) => checkpointScore(s, mode, s.board.astPosition, others) });
+    dispatch({ type: 'recordPhase', phase, at: new Date().toISOString(), score: (s) => checkpointScore(s, mode, s.board.astPosition, seats) });
   };
 }
 
-function useTurnScoring(): { mode: SharedAstMode; others: number[] } {
+function useTurnScoring(): { mode: SharedAstMode; seats: TableSeats | null } {
   const { game } = useGame();
   const { seat, view } = useShared();
   const shared = seat && view?.code === seat.code && view.status === 'active' ? view : null;
   const mode: SharedAstMode = shared?.astMode ?? (game.view.ast === 'expert' ? 'expert' : 'basic');
-  const others = shared ? shared.standings.filter((r) => r.seat !== seat!.seat).map((r) => r.score.astPosition) : [];
-  return { mode, others };
+  return { mode, seats: shared && tableSeats(shared, seat!.seat) };
 }
 
 /**
@@ -581,12 +580,12 @@ function useTurnScoring(): { mode: SharedAstMode; others: number[] } {
  */
 export function EndTurnSheet({ onClose }: { onClose: () => void }) {
   const { game, dispatch } = useGame();
-  const { mode, others } = useTurnScoring();
+  const { mode, seats } = useTurnScoring();
   const nation = usePlayerNation();
   const table = useTableTurns();
   const move = astMove(game, mode, nation);
   const unsupported = potentialCities(game).lacking;
-  const score = checkpointScore(game, mode, move.to, others);
+  const score = checkpointScore(game, mode, move.to, seats);
   const confirm = () => {
     const at = new Date().toISOString();
     if (table) dispatch({ type: 'markEnded', astPosition: move.to, score, at });
@@ -629,7 +628,13 @@ export function EndTurnSheet({ onClose }: { onClose: () => void }) {
               <span key={c.label}>
                 {i > 0 && ', '}
                 {c.label} <span className={c.ok ? 'good' : 'bad'}>{c.ok ? '✓' : '✗'}</span>
-                {!c.ok && <span className="muted"> (you have {c.have})</span>}
+                {!c.ok && (
+                  <span className="muted">
+                    {' '}
+                    (you have {c.have}
+                    {c.counting && `, counting ${c.counting}`})
+                  </span>
+                )}
               </span>
             ))}
           </p>

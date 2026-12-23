@@ -4,6 +4,7 @@ import { RULES, rulesFor } from '../data';
 import { calamityEffect, effectAdvances, resolveOrder } from './calamities';
 import type { GameState } from './game';
 import { loadCalamities, newGame, reducer } from './game';
+import { calamityDescription } from './selectors';
 
 const calamity = (s: GameState, name: string) => rulesFor(s.block).calamities.find((c) => c.name === name)!;
 const values = (s: GameState, name: string) => Object.fromEntries(calamityEffect(s, calamity(s, name)).values.map((v) => [v.label, [v.text, v.tone]]));
@@ -54,11 +55,20 @@ describe('calamity effects', () => {
   });
 });
 
+describe('calamity texts', () => {
+  it('gives Pirate Invasion two secondary victims with 5 or more players, and one with 3-4', () => {
+    const text = (players: number) => calamityDescription(newGame('fareast', players), calamity(newGame('fareast', players), 'Pirate Invasion'));
+    expect(text(6)).toContain('two secondary victims');
+    expect(text(5)).toContain('two secondary victims');
+    expect(text(4)).toContain('one secondary victim');
+  });
+});
+
 describe('resolving calamities', () => {
-  it('orders minors by stack, then majors by stack with tradeable first', () => {
+  it('orders minors by stack, then majors by stack with non-tradeable first', () => {
     const g = newGame('west', 5);
     const order = resolveOrder(g, ['Corruption', 'Iconoclasm', 'Famine', 'City Riots', 'Tempest', 'Slave Revolt']);
-    expect(order.map((c) => c.name)).toEqual(['Tempest', 'City Riots', 'Slave Revolt', 'Famine', 'Iconoclasm', 'Corruption']);
+    expect(order.map((c) => c.name)).toEqual(['Tempest', 'City Riots', 'Famine', 'Slave Revolt', 'Corruption', 'Iconoclasm']);
   });
 
   it('picks and clears drawn calamities', () => {

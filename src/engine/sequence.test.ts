@@ -14,14 +14,15 @@ const game = (block: BlockId, { cities = 4, tokens = 30, treasury = 0, boats = 0
 describe('tax collection', () => {
   it('names only Advances that exist in each edition', () => {
     for (const name of ['Coinage', 'Monarchy', 'Democracy']) expect(rulesFor('west').byName.has(name), name).toBe(true);
-    for (const name of ['School of Principle', 'Advanced Tax System']) expect(rulesFor('fareast').byName.has(name), name).toBe(true);
+    for (const name of ['Administrative System', 'School of Principle', 'Advanced Tax System']) expect(rulesFor('fareast').byName.has(name), name).toBe(true);
   });
 
-  it('offers rate 2, with 1 and 3 from Coinage and 3 from Monarchy', () => {
+  it('offers rate 2, with 1 and 3 from Coinage and 3 from Monarchy or Administrative System', () => {
     expect(taxRates(game('west'))).toEqual([2]);
     expect(taxRates(game('west', { owned: ['Coinage'] }))).toEqual([1, 2, 3]);
     expect(taxRates(game('west', { owned: ['Monarchy'] }))).toEqual([2, 3]);
     expect(taxRates(game('fareast'))).toEqual([2]);
+    expect(taxRates(game('fareast', { owned: ['Administrative System'] }))).toEqual([2, 3]);
   });
 
   it('taxes every city from stock', () => {

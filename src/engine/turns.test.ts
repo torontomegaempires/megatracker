@@ -113,8 +113,12 @@ describe('end-of-turn score and age', () => {
 
   it('adds the solo Late Iron Age bonus only when no other seat is there', () => {
     const g = newGame('west', 5);
-    expect(checkpointScore(g, 'basic', 16, [10, 12])).toBe(75 + 5);
-    expect(checkpointScore(g, 'basic', 16, [16])).toBe(75);
+    const table = (...positions: number[]) => ({ nation: 'Rome', playerCount: 5, others: positions.map((astPosition) => ({ nation: 'Egypt', astPosition })) });
+    expect(checkpointScore(g, 'basic', 16, table(10, 12))).toBe(75 + 5);
+    expect(checkpointScore(g, 'basic', 16, table(16))).toBe(75);
+    // Mega Empires with 12 or more: one from each trade block earns it.
+    const mega = { nation: 'Rome', playerCount: 12, others: [{ nation: 'Persia', astPosition: 16 }] };
+    expect(checkpointScore(newGame('mega', 12), 'basic', 16, mega)).toBe(75 + 5);
   });
 
   it('checks the next age against cities and Advances', () => {

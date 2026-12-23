@@ -259,6 +259,7 @@ export function toTableView(game: LiveGame, replace?: { seat: number; snapshot: 
     block,
     astMode,
     game.seats.map((s) => ({ id: String(s.seat), name: s.name, nation: s.nation, snapshot: snapshots.get(String(s.seat))! })),
+    playerCount,
   );
   return {
     code: game.code,
@@ -301,7 +302,7 @@ export function totalWith(game: LiveGame | null, seat: number, setup: SeatSetup,
     const row = toTableView(game, { seat, snapshot })?.standings.find((r) => r.seat === seat);
     if (row) return row.score.total;
   }
-  return standings(setup.block, setup.astMode, [{ id: 'me', name: '', nation: '', snapshot }])[0].score.total;
+  return standings(setup.block, setup.astMode, [{ id: 'me', name: '', nation: '', snapshot }], setup.playerCount)[0].score.total;
 }
 
 /** Feedback for Mega Games' inbox, waiting in localStorage when it can't be sent at once. */

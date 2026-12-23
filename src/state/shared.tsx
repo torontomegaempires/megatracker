@@ -2,7 +2,7 @@ import type { CreateGameRequest, LiveGame } from '@torontomegaempires/megagames-
 import { isNewerView, LiveApiError, normalizeCode } from '@torontomegaempires/megagames-client';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { SeatSnapshot } from '../engine/standings';
-import { astMove, checkpointScore, snapshotOf } from '../engine/standings';
+import { astMove, checkpointScore, snapshotOf, tableSeats } from '../engine/standings';
 import { turnStep } from '../engine/sequence';
 import { newGame } from '../engine/game';
 import type { CreateDraft, GroupPass, SignInReturn } from '../shared/connect';
@@ -286,8 +286,7 @@ export function SharedProvider({ children }: { children: ReactNode }) {
         // The host moved the table on before this player ended: the marker moves as the rules say.
         const nation = view.standings.find((r) => r.seat === seat.seat)?.nation;
         const move = astMove(game, view.astMode, nation);
-        const others = view.standings.filter((r) => r.seat !== seat.seat).map((r) => r.score.astPosition);
-        const score = checkpointScore(game, view.astMode, move.to, others);
+        const score = checkpointScore(game, view.astMode, move.to, tableSeats(view, seat.seat));
         dispatch({ type: 'endTurn', astPosition: move.to, score, at: new Date().toISOString(), turn: game.turn });
       }
     }

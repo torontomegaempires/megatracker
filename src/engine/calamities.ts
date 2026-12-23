@@ -251,11 +251,11 @@ export function effectAdvances(rules: RuleSet): { calamity: string; advance: str
   return Object.entries(EFFECTS[rules]).flatMap(([calamity, d]) => Object.keys(d.mods).map((advance) => ({ calamity, advance })));
 }
 
-const MAJOR_ORDER = { minor: 0, tradeable: 0, nontradeable: 1 };
+const MAJOR_ORDER = { minor: 0, nontradeable: 0, tradeable: 1 };
 
 /**
  * The order calamities are resolved in: minor calamities first, by stack number, then major
- * ones by stack number, with the tradeable one before the non-tradeable one of the same stack.
+ * ones by stack number, with the non-tradeable one before the tradeable one of the same stack.
  */
 export function resolveOrder(state: GameState, names: string[]): Calamity[] {
   const all = rulesFor(state.block).calamities;

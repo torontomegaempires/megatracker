@@ -1,4 +1,4 @@
-import type { Advance, Calamity, Commodity, RuleData, TradePower } from '../data';
+import type { Advance, Calamity, Commodity, RuleData, RuleSet, TradePower } from '../data';
 import { buildingById, buildingCost, SPECIAL_BUILDING_VP, commoditiesFor, commodityById, rulesFor, setValue } from '../data';
 import type { AstMode, BuildingsState, FilterId, FreePick, GameState, SortId } from './game';
 import { TOKEN_POOL } from './game';
@@ -461,7 +461,7 @@ const age = (abbr: string, name: string, text: string, cities: number, cards = 0
   vp,
 });
 
-export const AST: Record<Exclude<AstMode, 'off'>, AstAge[]> = {
+const AST: Record<Exclude<AstMode, 'off'>, AstAge[]> = {
   basic: [
     age('SA', 'Stone Age', 'No requirement', 0),
     age('EBA', 'Early Bronze Age', '2 cities', 2),
@@ -479,6 +479,17 @@ export const AST: Record<Exclude<AstMode, 'off'>, AstAge[]> = {
     age('LIA', 'Late Iron Age', '6 cities, all 17 Advances priced under 100, 56 VP', 6, 17, 0, 99, 56),
   ],
 };
+
+/** The Far East's Expert A.S.T. asks for all its Advances priced under 100 too, but it has 15 of them. */
+const FAR_EAST_EXPERT: AstAge[] = [
+  ...AST.expert.slice(0, -1),
+  age('LIA', 'Late Iron Age', '6 cities, all 15 Advances priced under 100, 56 VP', 6, 15, 0, 99, 56),
+];
+
+/** The ages of an A.S.T. under these rules, in order. */
+export function astAges(mode: Exclude<AstMode, 'off'>, rules: RuleSet): AstAge[] {
+  return mode === 'expert' && rules === 'fe' ? FAR_EAST_EXPERT : AST[mode];
+}
 
 /** Progress toward an age as a fraction 0..1, counting only Advances (cities are not tracked). */
 export function ageProgress(a: AstAge, advances: Advance[]): number {
@@ -506,7 +517,7 @@ export interface AstStatus {
 export function astStatus(state: GameState): AstStatus | null {
   if (state.view.ast === 'off') return null;
   const rules = rulesFor(state.block);
-  const ages = AST[state.view.ast];
+  const ages = astAges(state.view.ast, rules.rules);
   const owned = state.owned.map((n) => rules.byName.get(n)!);
   const considering = state.considering.map((n) => rules.byName.get(n)!);
   let current = ages[0];

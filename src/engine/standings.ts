@@ -1,9 +1,9 @@
-import type { Advance, BlockId } from '../data';
+import type { Advance, BlockId, RuleSet } from '../data';
 import { buildingIn, nationByName, rulesFor } from '../data';
 import type { GameState } from './game';
 import { MAX_TURN, TOKEN_POOL } from './game';
 import type { AstAge } from './selectors';
-import { AST, ageProgress, buildingsOn, pointsForBuildings } from './selectors';
+import { ageProgress, astAges, buildingsOn, pointsForBuildings } from './selectors';
 
 /** The A.S.T. guide a shared game scores eras with. */
 export type SharedAstMode = 'basic' | 'expert';
@@ -79,15 +79,24 @@ export function cleanSnapshot(block: BlockId, raw: unknown): SeatSnapshot {
   };
 }
 
+/** The Far East Advance that counts as a city when checking an age's requirements. */
+const CITY_ADVANCE = 'The Pinnacle Temple';
+
+const hasCityAdvance = (advances: Advance[]) => advances.some((a) => a.name === CITY_ADVANCE);
+
+/** Cities that count toward an age's requirements: those on the map, and The Pinnacle Temple. */
+const eraCities = (advances: Advance[], cities: number) => cities + (hasCityAdvance(advances) ? 1 : 0);
+
 /**
  * The latest age whose requirements are met, cities included. Ages are taken in order, as the
  * succession marker moves: an age only counts once every earlier one is met.
  */
-export function qualifiedAge(mode: SharedAstMode, advances: Advance[], cities: number): AstAge {
-  const ages = AST[mode];
+export function qualifiedAge(mode: SharedAstMode, rules: RuleSet, advances: Advance[], cities: number): AstAge {
+  const ages = astAges(mode, rules);
+  const counted = eraCities(advances, cities);
   let reached = ages[0];
   for (const a of ages) {
-    if (cities < a.cities || ageProgress(a, advances) < 1) break;
+    if (counted < a.cities || ageProgress(a, advances) < 1) break;
     reached = a;
   }
   return reached;
@@ -126,12 +135,12 @@ export function astTrack(mode: SharedAstMode, nation: string | null | undefined)
 }
 
 /** The age a space of the track belongs to. */
-export function ageOfSpace(mode: SharedAstMode, track: AstTrack, space: number): AstAge {
+export function ageOfSpace(mode: SharedAstMode, rules: RuleSet, track: AstTrack, space: number): AstAge {
   let i = 0;
   track.starts.forEach((start, n) => {
     if (space >= start) i = n;
   });
-  return AST[mode][i];
+  return astAges(mode, rules)[i];
 }
 
 export interface AstMove {
@@ -152,21 +161,22 @@ export interface AstMove {
  * The A.S.T. alteration: the succession marker moves one space when the player meets the
  * requirements of the age that space is in, and otherwise stays. Under the Expert A.S.T. a
  * player with no cities goes back one space instead, once their marker is in an age that needs
- * cities (the Stone Age needs none).
+ * cities (the Stone Age needs none). That rule looks at the map alone: The Pinnacle Temple only
+ * counts toward requirements.
  */
 export function astMove(state: GameState, mode: SharedAstMode, nation: string | null | undefined): AstMove {
   const track = astTrack(mode, nation);
+  const rules = rulesFor(state.block);
   const from = Math.max(AST_START, state.board.astPosition);
-  if (mode === 'expert' && state.board.cities === 0 && ageOfSpace(mode, track, from).cities > 0) {
+  if (mode === 'expert' && state.board.cities === 0 && ageOfSpace(mode, rules.rules, track, from).cities > 0) {
     return { from, to: Math.max(AST_START, from - 1), moves: false, noCities: true, next: null };
   }
   if (from >= track.last) return { from, to: from, moves: false, noCities: false, next: null };
   const space = from + 1;
-  const age = ageOfSpace(mode, track, space);
-  const rules = rulesFor(state.block);
+  const age = ageOfSpace(mode, rules.rules, track, space);
   const advances = state.owned.map((n) => rules.byName.get(n)).filter((a): a is Advance => !!a);
-  const ages = AST[mode];
-  const moves = ages.indexOf(qualifiedAge(mode, advances, state.board.cities)) >= ages.indexOf(age);
+  const ages = astAges(mode, rules.rules);
+  const moves = ages.indexOf(qualifiedAge(mode, rules.rules, advances, state.board.cities)) >= ages.indexOf(age);
   return { from, to: moves ? space : from, moves, noCities: false, next: { space, age, checks: ageChecks(age, advances, state.board.cities) } };
 }
 
@@ -182,7 +192,7 @@ export interface SeatScore {
   buildingVP: number;
   ownsBuilding: boolean;
   controlsBuilding: boolean;
-  /** Set by the standings: 5 when this player alone reached the Late Iron Age. */
+  /** Set by the standings: 5 when this player alone, or alone in their trade block, reached the Late Iron Age. */
   soloAstBonus: number;
   total: number;
   age: AstAge;
@@ -206,7 +216,7 @@ export function scoreSeat(block: BlockId, mode: SharedAstMode, snap: SeatSnapsho
     controlsBuilding: (snap.buildings?.controlled.length ?? 0) > 0,
     soloAstBonus: 0,
     total: advanceVP + snap.cities + astVP + buildingVP,
-    age: qualifiedAge(mode, advances, snap.cities),
+    age: qualifiedAge(mode, rules.rules, advances, snap.cities),
   };
 }
 
@@ -223,14 +233,41 @@ export interface Standing extends SeatInput {
   score: SeatScore;
 }
 
-/** Every seat scored, with the solo A.S.T. bonus applied, highest score first. */
-export function standings(block: BlockId, mode: SharedAstMode, seats: SeatInput[]): Standing[] {
+/**
+ * A nation's trade block in a Mega Empires game of 12 or more, or null when there are no blocks or
+ * the nation is unknown. A nation keeps to its own game's block, apart from two of The West's:
+ * Assyria is in the East block with 12-16 players, and Egypt with 13-14.
+ */
+export function tradeBlock(block: BlockId, players: number, nation: string): 'west' | 'east' | null {
+  if (block !== 'mega' || players < 12) return null;
+  const n = nationByName(nation);
+  if (!n || n.rules !== 'we') return null;
+  if (n.id === 'assyria' && players <= 16) return 'east';
+  if (n.id === 'egypt' && (players === 13 || players === 14)) return 'east';
+  return n.ast % 2 === 1 ? 'west' : 'east';
+}
+
+/**
+ * The seats that earn the A.S.T. bonus among those in the Late Iron Age: one alone, or two from
+ * different trade blocks. With any more, nobody does.
+ */
+function bonusSeats<T extends { nation: string }>(block: BlockId, players: number, late: T[]): T[] {
+  if (late.length === 1) return late;
+  if (late.length !== 2) return [];
+  const [a, b] = late.map((s) => tradeBlock(block, players, s.nation));
+  return a && b && a !== b ? late : [];
+}
+
+/**
+ * Every seat scored, with the A.S.T. bonus applied, highest score first. `playerCount` is the
+ * game's PLAYER_COUNTS value, the lowest of its range; more seats than that at the table count.
+ */
+export function standings(block: BlockId, mode: SharedAstMode, seats: SeatInput[], playerCount: number): Standing[] {
   const scored = seats.map((s) => ({ ...s, rank: 0, score: scoreSeat(block, mode, s.snapshot) }));
   const late = scored.filter((s) => s.score.astPosition >= LATE_IRON_AGE_POSITION);
-  if (late.length === 1) {
-    const solo = late[0].score;
-    solo.soloAstBonus = SOLO_AST_BONUS;
-    solo.total += SOLO_AST_BONUS;
+  for (const { score } of bonusSeats(block, Math.max(playerCount, seats.length), late)) {
+    score.soloAstBonus = SOLO_AST_BONUS;
+    score.total += SOLO_AST_BONUS;
   }
   scored.sort((a, b) => b.score.total - a.score.total || a.nation.localeCompare(b.nation));
   scored.forEach((s, i) => {
@@ -239,15 +276,36 @@ export function standings(block: BlockId, mode: SharedAstMode, seats: SeatInput[
   return scored;
 }
 
+/** The rest of a shared game's table, as far as it decides who earns the A.S.T. bonus. */
+export interface TableSeats {
+  /** This phone's nation. */
+  nation: string;
+  playerCount: number;
+  others: { nation: string; astPosition: number }[];
+}
+
+/** What `checkpointScore` needs from a shared game's standings, for the seat this phone holds. */
+export function tableSeats(view: { playerCount: number; standings: { seat: number; nation: string; score: SeatScore }[] }, seat: number): TableSeats {
+  return {
+    nation: view.standings.find((r) => r.seat === seat)?.nation ?? '',
+    playerCount: view.playerCount,
+    others: view.standings.filter((r) => r.seat !== seat).map((r) => ({ nation: r.nation, astPosition: r.score.astPosition })),
+  };
+}
+
 /**
- * This phone's score for an end-of-turn checkpoint, as the shared game scores it: `others` are
- * the other seats' A.S.T. positions, which decide the solo Late Iron Age bonus. Without a shared
- * game, pass none.
+ * This phone's score for an end-of-turn checkpoint, as the shared game scores it. Without a shared
+ * game, pass no table.
  */
-export function checkpointScore(state: GameState, mode: SharedAstMode, astPosition: number, others: number[] = []): number {
-  const me = { id: 'me', name: '', nation: '', snapshot: { ...snapshotOf(state), astPosition } };
-  const rest = others.map((pos, i) => ({ id: String(i), name: '', nation: '', snapshot: { owned: [], cities: 0, astPosition: pos, buildings: null } }));
-  return standings(state.block, mode, [me, ...rest]).find((s) => s.id === 'me')!.score.total;
+export function checkpointScore(state: GameState, mode: SharedAstMode, astPosition: number, table: TableSeats | null = null): number {
+  const me = { id: 'me', name: '', nation: table?.nation ?? '', snapshot: { ...snapshotOf(state), astPosition } };
+  const rest = (table?.others ?? []).map((o, i) => ({
+    id: String(i),
+    name: '',
+    nation: o.nation,
+    snapshot: { owned: [], cities: 0, astPosition: o.astPosition, buildings: null },
+  }));
+  return standings(state.block, mode, [me, ...rest], table?.playerCount ?? state.playerCount).find((s) => s.id === 'me')!.score.total;
 }
 
 /** One requirement of an age, met or not, with what the player has. */
@@ -256,6 +314,8 @@ export interface AgeCheck {
   label: string;
   ok: boolean;
   have: number;
+  /** An Advance that `have` counts as a city. */
+  counting?: string;
 }
 
 /**
@@ -266,8 +326,8 @@ export function nextAgeChecks(state: GameState, mode: SharedAstMode): { age: Ast
   const rules = rulesFor(state.block);
   const advances = state.owned.map((n) => rules.byName.get(n)).filter((a): a is Advance => !!a);
   const { cities } = state.board;
-  const ages = AST[mode];
-  const reached = qualifiedAge(mode, advances, cities);
+  const ages = astAges(mode, rules.rules);
+  const reached = qualifiedAge(mode, rules.rules, advances, cities);
   const age = ages[ages.indexOf(reached) + 1];
   if (!age) return null;
   return { age, checks: ageChecks(age, advances, cities) };
@@ -276,9 +336,11 @@ export function nextAgeChecks(state: GameState, mode: SharedAstMode): { age: Ast
 /** An age's requirements, each checked against these Advances and cities. */
 function ageChecks(age: AstAge, advances: Advance[], cities: number): AgeCheck[] {
   const parts = age.text.split(', ');
+  const counted = eraCities(advances, cities);
   const vp = advances.reduce((t, a) => t + a.vp, 0);
   const cards = advances.filter((a) => a.price >= age.minPrice && a.price <= age.maxPrice).length;
-  const checks: AgeCheck[] = [{ label: parts[0], ok: cities >= age.cities, have: cities }];
+  const checks: AgeCheck[] = [{ label: parts[0], ok: counted >= age.cities, have: counted }];
+  if (hasCityAdvance(advances)) checks[0].counting = CITY_ADVANCE;
   for (const label of parts.slice(1)) {
     if (label.endsWith(' VP')) checks.push({ label, ok: vp >= age.vp, have: vp });
     else checks.push({ label, ok: cards >= age.cards, have: cards });
