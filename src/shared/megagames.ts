@@ -1,10 +1,10 @@
 // Megatracker's side of the Mega Games live-game API: which server to use (or the in-memory mock),
 // and how a Megatracker game maps onto the API's games and seats.
-import type { LiveClient, LiveGame, SeatUpdateRequest, TurnCheckpoint as SentCheckpoint } from '@torontomegaempires/megagames-client';
+import type { AdvanceInput, LiveClient, LiveGame, SeatUpdateRequest, TurnCheckpoint as SentCheckpoint } from '@torontomegaempires/megagames-client';
 import { CHECKPOINT_PHASES, createLiveClient, POPULATION_RANGE, TREASURY_RANGE, TURN_RANGE } from '@torontomegaempires/megagames-client';
 import type { MockLiveApi } from '@torontomegaempires/megagames-client/mock';
-import type { BlockId } from '../data';
-import { BLOCKS, rulesFor } from '../data';
+import type { BlockId, Credits } from '../data';
+import { BLOCKS, COLORS, rulesFor } from '../data';
 import type { GameState } from '../engine/game';
 import type { SeatScore, SeatSnapshot, SharedAstMode } from '../engine/standings';
 import { cleanSnapshot, standings } from '../engine/standings';
@@ -79,6 +79,29 @@ export const blockOfEdition = (slug: string): BlockId | null => BLOCK_OF[slug] ?
 
 /** Editions whose Advances Mega Games knows; for the others a seat sends no Advance list. */
 const ADVANCE_EDITIONS = new Set<BlockId>(['west', 'east', 'fareast', 'fenorth', 'fesouth']);
+
+/**
+ * An Advance as Mega Games records it: with the card's free credits as `creditChoice` and, for
+ * The Four Arts' token given up and the tokens Mechanical Clock gains or Esoteric Doctrine
+ * exchanges, the net change as `creditTokens`.
+ */
+export function advanceInput(block: BlockId, name: string, picks: Partial<Credits> | undefined): AdvanceInput {
+  const input: AdvanceInput = { advance: advanceSlug(name) };
+  if (!picks) return input;
+  const free = rulesFor(block).byName.get(name)?.extraCredit;
+  const choice: Partial<Credits> = {};
+  const tokens: Partial<Credits> = {};
+  for (const c of COLORS) {
+    const v = picks[c] ?? 0;
+    if (v === 0) continue;
+    // A card with free credits splits them; anything it gives up, or a special's exchange, is tokens.
+    if (free !== undefined && free !== '10for10' && v > 0) choice[c] = v;
+    else tokens[c] = v;
+  }
+  if (Object.keys(choice).length > 0) input.creditChoice = choice as Record<string, number>;
+  if (Object.keys(tokens).length > 0) input.creditTokens = tokens as Record<string, number>;
+  return input;
+}
 
 /** An Advance's slug in Mega Games: its name in lower case, words joined by hyphens. */
 export const advanceSlug = (name: string) =>
@@ -178,7 +201,7 @@ export function seatUpdate(setup: SeatSetup, snapshot: SeatSnapshot, total: numb
     cities: snapshot.cities,
     astPos: snapshot.astPosition,
   };
-  if (ADVANCE_EDITIONS.has(setup.block)) update.advances = snapshot.owned.map((name) => ({ advance: advanceSlug(name) }));
+  if (ADVANCE_EDITIONS.has(setup.block)) update.advances = snapshot.owned.map((name) => advanceInput(setup.block, name, snapshot.creditPicks?.[name]));
   if (progress) {
     update.population = progress.population;
     update.treasury = progress.treasury;

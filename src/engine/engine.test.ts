@@ -148,6 +148,25 @@ describe('buying', () => {
     expect(g.queue).toEqual([]);
     expect(g.credits.blue).toBe(10);
     expect(g.credits.green).toBe(5);
+    expect(g.creditPicks).toEqual({ 'Written Record': { ...zeroCredits(), blue: 10 } });
+  });
+
+  it("keeps what each card's credit choices add up to, specials included", () => {
+    let g = { ...newGame('fareast', 6), owned: ['Mechanical Clock', 'Esoteric Doctrine'] };
+    for (const color of ['red', 'red'] as const) {
+      g = reducer(g, { type: 'activateSpecial', activation: 'gain10', source: 'Mechanical Clock' });
+      g = reducer(g, { type: 'resolveChoice', delta: { ...zeroCredits(), [color]: 10 } });
+    }
+    g = reducer(g, { type: 'activateSpecial', activation: '10for10', source: 'Esoteric Doctrine' });
+    g = reducer(g, { type: 'resolveChoice', delta: { ...zeroCredits(), red: -10, blue: 10 } });
+    expect(g.creditPicks).toEqual({
+      'Mechanical Clock': { ...zeroCredits(), red: 20 },
+      'Esoteric Doctrine': { ...zeroCredits(), red: -10, blue: 10 },
+    });
+    // A special cancelled before its choice adds nothing.
+    g = reducer(g, { type: 'activateSpecial', activation: 'gain10', source: 'Mechanical Clock' });
+    g = reducer(g, { type: 'cancelChoice' });
+    expect(g.creditPicks['Mechanical Clock'].red).toBe(20);
   });
 
   it('offers a free cheap science after Anatomy, then returns to normal', () => {

@@ -84,6 +84,11 @@ export interface GameState {
   playerCount: number;
   owned: string[];
   credits: Credits;
+  /**
+   * What each card's credit choices added, net, by card name: its free credits when bought, and
+   * the tokens a special ability gained or exchanged since. Sent to Mega Games with the Advances.
+   */
+  creditPicks: Record<string, Credits>;
   funding: Funding;
   heritage: Heritage;
   considering: string[];
@@ -195,6 +200,22 @@ export function emptyFunding(): Funding {
 }
 
 /** Funding from a saved game; games saved before the commodity hand keep only their treasury. */
+/** Saved credit picks, keeping whole numbers for known colours; a game saved before them has none. */
+export function loadCreditPicks(saved: unknown): Record<string, Credits> {
+  if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return {};
+  const out: Record<string, Credits> = {};
+  for (const [name, raw] of Object.entries(saved as Record<string, unknown>)) {
+    if (!raw || typeof raw !== 'object') continue;
+    const d = zeroCredits();
+    for (const c of COLORS) {
+      const v = (raw as Record<string, unknown>)[c];
+      if (typeof v === 'number' && Number.isInteger(v)) d[c] = v;
+    }
+    out[name] = d;
+  }
+  return out;
+}
+
 export function loadFunding(saved: unknown): Funding {
   const f = (saved ?? {}) as Partial<Funding>;
   const treasury = typeof f.treasury === 'number' ? f.treasury : 0;
@@ -452,6 +473,7 @@ export function newGame(block: BlockId, playerCount: number, buildings = false, 
     playerCount,
     owned: [],
     credits: { blue: c, green: c, orange: c, red: c, yellow: c },
+    creditPicks: {},
     funding: emptyFunding(),
     heritage: startingHeritage(block, playerCount, heritage),
     considering: [],
@@ -915,8 +937,10 @@ function apply(state: GameState, action: Action): GameState {
     case 'clearHand':
       return { ...state, funding: { ...state.funding, hand: {}, held: [] } };
     case 'resolveChoice': {
-      if (state.queue[0]?.kind !== 'choice') return state;
-      return drainQueue({ ...state, credits: addCredits(state.credits, action.delta), queue: state.queue.slice(1) });
+      const head = state.queue[0];
+      if (head?.kind !== 'choice') return state;
+      const creditPicks = { ...state.creditPicks, [head.source]: addCredits(state.creditPicks[head.source] ?? zeroCredits(), action.delta) };
+      return drainQueue({ ...state, credits: addCredits(state.credits, action.delta), creditPicks, queue: state.queue.slice(1) });
     }
     case 'cancelChoice': {
       const head = state.queue[0];

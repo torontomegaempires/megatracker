@@ -157,16 +157,19 @@ describe('snapshots', () => {
     let g = newGame('west', 9);
     g = reducer(g, { type: 'setBoard', board: { cities: 4, astPosition: 7 } });
     g = reducer(g, { type: 'setBuildings', buildings: { enabled: true, civ: 'rome' } });
-    expect(snapshotOf(g)).toEqual({ owned: [], cities: 4, astPosition: 7, buildings: { civ: 'rome', owned: null, controlled: [] }, census: null, ended: null, movedOn: null });
+    expect(snapshotOf(g)).toEqual({ owned: [], creditPicks: {}, cities: 4, astPosition: 7, buildings: { civ: 'rome', owned: null, controlled: [] }, census: null, ended: null, movedOn: null });
     expect(snapshotOf(newGame('fareast', 5)).buildings).toBeNull();
   });
 
   it('cleans what a phone sends', () => {
     const real = we[0].name;
     const s = cleanSnapshot('west', { owned: [real, real, 'Not an Advance', 3], cities: 99, astPosition: -4, buildings: { civ: 'atlantis', owned: 'rome', controlled: ['rome', 'nowhere'] } });
-    expect(s).toEqual({ owned: [real], cities: 9, astPosition: 1, buildings: { civ: null, owned: 'rome', controlled: ['rome'] }, census: null, ended: null, movedOn: null });
+    expect(s).toEqual({ owned: [real], creditPicks: {}, cities: 9, astPosition: 1, buildings: { civ: null, owned: 'rome', controlled: ['rome'] }, census: null, ended: null, movedOn: null });
     expect(cleanSnapshot('fareast', { buildings: { owned: 'rome', controlled: ['tang'] } }).buildings).toEqual({ civ: null, owned: null, controlled: ['tang'] });
-    expect(cleanSnapshot('west', null)).toEqual({ ...snap(), census: null, ended: null, movedOn: null });
+    expect(cleanSnapshot('west', null)).toEqual({ ...snap(), creditPicks: {}, census: null, ended: null, movedOn: null });
+    // Credit picks are kept only for held cards, as non-zero whole numbers by colour.
+    const picks = cleanSnapshot('west', { owned: ['Monument'], creditPicks: { Monument: { green: 20, red: 0, blue: 2.5, purple: 5 }, Pottery: { red: 5 } } });
+    expect(picks.creditPicks).toEqual({ Monument: { green: 20 } });
   });
 });
 
