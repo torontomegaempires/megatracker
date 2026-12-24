@@ -215,8 +215,8 @@ export const RULES: Record<RuleSet, RuleData> = {
 
 /**
  * The rules for players of a game with The Far East and another block. Each block draws its own
- * calamities, but the tradeable and minor ones can be traded to anyone. How a player's Advances
- * change another block's calamity is only on The Silk Road's quick chart, so none are listed.
+ * calamities, but the tradeable and minor ones can be traded to anyone. Their effects are the ones in
+ * that block's own rulebook, and no Advance of another block names them, so none change them.
  */
 function combined(rules: RuleSet): RuleData {
   const own = RULES[rules];

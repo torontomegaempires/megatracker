@@ -4,7 +4,7 @@ import { buildingById, buildingCost, buildingsIn, COLOR_NAMES, COLORS, ERAS, nat
 import { choiceCanTap, choicePrompt, choiceReady, choiceTap } from '../engine/credits';
 import { isBarred, zeroCredits } from '../engine/game';
 import { calamityDescription, chainDiscount, combinedNote, cost, creditFor, potentialCities } from '../engine/selectors';
-import { calamityEffect, resolveOrder, usesSilkRoadChart } from '../engine/calamities';
+import { calamityEffect, resolveOrder } from '../engine/calamities';
 import { Icon } from '../components/Icon';
 import { Sheet } from '../components/Sheet';
 import { buildingPoints } from '../engine/selectors';
@@ -234,11 +234,9 @@ function CalamityDetails({ c }: { c: Calamity }) {
         <RulesText html={calamityDescription(game, c)} />
       </div>
       <YourEffect c={c} />
-      {usesSilkRoadChart(game) && (
+      {c.otherBlock && c.category !== 'minor' && (
         <p className="muted section" style={{ fontSize: 13 }}>
-          {c.otherBlock
-            ? 'This one comes from another block’s cards. How your Advances change it is on The Silk Road’s Calamity Quick Chart for 12–30 players, not here.'
-            : 'Check The Silk Road’s Calamity Quick Chart for 12–30 players: some effects differ from the ones shown here.'}
+          This one comes from another block’s cards. None of your block’s Advances change it.
         </p>
       )}
       {(c.secondaryVictims || c.beneficiary) && (

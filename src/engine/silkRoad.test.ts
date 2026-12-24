@@ -176,6 +176,13 @@ describe('The Silk Road’s rules', () => {
     const other = rulesFor('silk').calamities.find((c) => c.name === 'Rebellion')!;
     expect(other).toMatchObject({ otherBlock: true, advances: [] });
     expect(calamityEffect(newGame('silk', 15), other)).toEqual({ values: [], notes: [] });
+    // Its effect is the one in its own block's rules, and none of this side's Advances name it.
+    for (const [side, own, from] of [['silk', 'we', 'fe'], ['silkfe', 'fe', 'we']] as const) {
+      for (const c of rulesFor(side).calamities.filter((x) => x.otherBlock)) {
+        expect(c.description).toBe(RULES[from].calamities.find((x) => x.name === c.name)!.description);
+        expect(RULES[own].advances.some((a) => a.calamities.some((i) => i.calamity === c.name))).toBe(false);
+      }
+    }
     expect(RULES.we.calamities.some((c) => c.otherBlock)).toBe(false);
   });
 
@@ -187,6 +194,7 @@ describe('The Silk Road’s rules', () => {
     expect(pick('silk', 15, 'Epidemic', 'Piracy', 'Rebellion')!.over).toBe(true); // three tradeable
     expect(pick('mega', 15, 'Famine', 'Piracy', 'Flood')!.over).toBe(true);
     expect(pick('mega', 15, 'Famine', 'Piracy', 'Banditry')!.over).toBe(false);
+    expect(pick('mega', 20)).toEqual(pick('mega', 18)); // The Silk Road notes only changes, and has none here
   });
 
   it('names real Advances in its notes', () => {

@@ -251,9 +251,6 @@ export function effectAdvances(rules: RuleSet): { calamity: string; advance: str
   return Object.entries(EFFECTS[rules]).flatMap(([calamity, d]) => Object.keys(d.mods).map((advance) => ({ calamity, advance })));
 }
 
-/** Whether The Silk Road's calamity chart replaces the other boxes': games with The Far East and another block. */
-export const usesSilkRoadChart = (state: GameState) => !!rulesFor(state.block).combined;
-
 export interface CalamityLimit {
   text: string;
   /** The calamities picked are more than the limit. */
