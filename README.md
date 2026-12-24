@@ -43,13 +43,12 @@ send a summary (owned Advances, cities, A.S.T. position, special buildings) to
 
 ## Development
 
-Shared games use the Mega Games live-game API through the private package
-`@torontomegaempires/megagames-client` on GitHub Packages. Installing it needs a GitHub token with
-`read:packages` in `NODE_AUTH_TOKEN` (the committed `.npmrc` reads it from there; never put the
-token itself in a file):
+Shared games use the Mega Games live-game API through the public npm package
+[`@torontomegaempires/megagames-client`](https://www.npmjs.com/package/@torontomegaempires/megagames-client).
+Installing it needs no token. If npm still looks for it on GitHub Packages, remove the
+`@torontomegaempires:registry` line from your `~/.npmrc`.
 
 ```bash
-export NODE_AUTH_TOKEN=…   # or: export NODE_AUTH_TOKEN="$(gh auth token)"
 npm install
 npm run dev      # http://localhost:5173, shared games on an in-memory mock of Mega Games
 npm test         # rules engine, offline queue and Mega Games mapping tests (Vitest)
@@ -60,7 +59,7 @@ npm run build    # type-check and build to dist/
 (games last until the page reloads, and only that tab sees them; type `megagamesOffline = true` in
 the browser console to try the offline queue) and builds use
 https://megagames.torontomegaempires.com. Set it to a URL (for example a Mega Games preview) or to
-`mock`. Netlify builds need `NODE_AUTH_TOKEN` set for every deploy context, scoped to builds.
+`mock`.
 
 How the Game tab uses the API (`src/shared/megagames.ts`, `src/state/shared.tsx`):
 
