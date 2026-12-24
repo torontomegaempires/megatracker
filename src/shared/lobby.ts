@@ -37,8 +37,8 @@ export function nationChoices(view: TableView, seat: { seat: number; host: boole
 }
 
 /**
- * The host still to choose before anyone else can, or null. Mega Games has one Far East game: only
- * the host's seat says whether the table plays its North or South box, and so which nations it has.
+ * The host still to choose before anyone else can, or null. Only for a small Far East game on a
+ * Mega Games from before games said which box they play (client 0.10.0).
  */
 export function hostChoosesFirst(view: TableView, seat: { host: boolean }): string | null {
   if (seat.host || !view.boxUnknown) return null;

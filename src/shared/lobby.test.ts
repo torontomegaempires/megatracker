@@ -3,10 +3,11 @@ import { createLiveClient } from '@torontomegaempires/megagames-client';
 import { createMockLiveApi } from '@torontomegaempires/megagames-client/mock';
 import { describe, expect, it } from 'vitest';
 import type { SeatSnapshot } from '../engine/standings';
+import { BLOCKS } from '../data';
 import { newGame } from '../engine/game';
 import { carriesOn } from '../state/shared';
 import { freeNations, hostChoosesFirst, lobbyPlayers, nationChoices } from './lobby';
-import { seatUpdate, toTableView } from './megagames';
+import { boxOfBlock, seatUpdate, toTableView } from './megagames';
 
 const snap: SeatSnapshot = { owned: [], cities: 0, astPosition: 1, buildings: null };
 const open = async (request: CreateGameRequest) => {
@@ -59,6 +60,16 @@ describe('a shared game’s lobby', () => {
     expect(carriesOn(newGame('silkfe', 14), v, 'Ming')).toBe(true);
     expect(carriesOn(newGame('silkfe', 14), v, all.find((c) => !own.includes(c))!)).toBe(false);
     expect(carriesOn(null, v, 'Ming')).toBe(false);
+  });
+
+  it('knows the box and A.S.T. of a small Far East game before the host has a nation', async () => {
+    const { view } = await open({ edition: 'the-far-east', box: boxOfBlock('fesouth'), astMode: 'expert', playerCount: 4, seat: { name: 'Ann' } });
+    const v = await view();
+    expect(v).toMatchObject({ block: 'fesouth', playerCount: 4, astMode: 'expert', astKnown: true, boxUnknown: false });
+    expect(hostChoosesFirst(v, { host: false })).toBeNull();
+    expect(nationChoices(v, { seat: 2, host: false, block: 'fareast', playerCount: 4 }, false).map((n) => n.id).sort()).toEqual([...BLOCKS.fesouth.nations!].sort());
+    expect(boxOfBlock('fenorth')).toBe('north');
+    expect(boxOfBlock('fareast')).toBeUndefined();
   });
 
   it('has the host choose first where only their seat says which Far East box is played', async () => {

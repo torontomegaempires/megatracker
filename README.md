@@ -79,6 +79,9 @@ How the Game tab uses the API (`src/shared/megagames.ts`, `src/state/shared.tsx`
   the host included, joins with a name and chooses a nation there, and the host starts the game.
   Until the game has started and the seat has a nation, the seat is `entering`: no game starts on
   the phone and nothing is queued to save. Late joiners pass through the same screen.
+  The create sends the table's A.S.T. side and, for The Far East with 3 to 5 players, its box, so
+  the lobby shows the right nations at once. A Mega Games before 0.13 sends neither back; joiners
+  then wait for the host to choose first.
 - Someone joining can sign in to Mega Games the same way as a host (`for=player`, no group), for a
   single-use pass that ties their seat to their account and fills in their name. With the mock it
   comes straight back as Ann, but the reload empties the mock, so the game's code is no longer found.

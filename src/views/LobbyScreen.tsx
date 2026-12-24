@@ -92,7 +92,7 @@ function Lobby({ seat, view }: { seat: Seat; view: TableView }) {
       </div>
       <p className="shared-meta muted">
         {BLOCKS[view.block].name} · {tableCountLabel(view.block, view.playerCount)} players
-        {(seat.host || host?.nation) && ` · ${astLabel(seat.host ? seat.astMode : view.astMode)}`}
+        {(seat.host || view.astKnown) && ` · ${astLabel(seat.host ? seat.astMode : view.astMode)}`}
       </p>
       <RecordLine view={view} />
 
@@ -105,7 +105,7 @@ function Lobby({ seat, view }: { seat: Seat; view: TableView }) {
             </span>
           </span>
         ) : (
-          <span className="grow">{hostFirst ? `${hostFirst} chooses first: their nation says which Far East game this is.` : view.lobby ? 'Which nation are you playing?' : 'The game has started. Choose a nation to join in.'}</span>
+          <span className="grow">{hostFirst ? `${hostFirst} chooses first. Then you’ll see the nations in this game.` : view.lobby ? 'Which nation are you playing?' : 'The game has started. Choose a nation to join in.'}</span>
         )}
         {(view.lobby || !mine?.nation) && (
           <button type="button" className={`btn${mine?.nation ? '' : ' btn-primary'}`} disabled={busy || !!hostFirst} onClick={() => setChoosing(true)}>

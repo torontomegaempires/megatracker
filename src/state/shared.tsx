@@ -12,7 +12,7 @@ import { readJoinReturn, readSignInReturn } from '../shared/connect';
 import { localDate } from '../shared/gameNames';
 import { connectLive } from '../shared/live';
 import type { SeatSetup, TableView } from '../shared/megagames';
-import { client, EDITION, progressOf, seatCap, seatUpdate, toTableView, totalWith, type SeatProgress } from '../shared/megagames';
+import { boxOfBlock, client, EDITION, progressOf, seatCap, seatUpdate, toTableView, totalWith, type SeatProgress } from '../shared/megagames';
 import type { FlushOutcome, OutboxSeat, StorageLike } from '../shared/outbox';
 import { Outbox } from '../shared/outbox';
 import { useStore } from './store';
@@ -391,6 +391,8 @@ export function SharedProvider({ children }: { children: ReactNode }) {
       const request: CreateGameRequest = {
         edition: EDITION[setup.block],
         ...(BLOCKS[setup.block].combination && { combination: BLOCKS[setup.block].combination }),
+        box: boxOfBlock(setup.block),
+        astMode: setup.astMode,
         playerCount: seatCap(setup.block, setup.playerCount),
         lobby: true,
         seat: { name: draft.playerName, ...(body && { nation: draft.nation, ...body }) },
