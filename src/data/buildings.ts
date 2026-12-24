@@ -13,7 +13,7 @@ export interface SpecialBuilding {
   color: string;
   /** The rules the civilization is played under: West/East, or The Far East. */
   rules: 'we' | 'fe';
-  /** The nation's number on the Archaeological Succession Table: its place in the turn order. */
+  /** The nation's number on the Archaeological Succession Timeline: its place in the turn order. */
   ast: number;
 }
 

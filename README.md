@@ -32,7 +32,7 @@ calculations — with a new interface. Group-specific enhancements will be added
 - **Specials** — your owned special abilities, with one-tap use where the app can help.
 - **Special buildings** — optional (West/East), on the Cities tab: build one with your Advances,
   track the ones you control and their VP, and sacrifice them for funds or against a calamity.
-- **AST guide** — optional Basic/Expert Archaeological Succession Table progress.
+- **AST guide** — optional Basic/Expert Archaeological Succession Timeline progress.
 - **Game** — shared games: one player creates a game and the rest join with its code. Every
   phone shows each nation's score (Advance VP + cities + 5 per A.S.T. space moved +
   special-building VP + the 5 VP Late Iron Age bonus), rank and A.S.T. era.
