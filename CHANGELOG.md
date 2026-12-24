@@ -10,6 +10,8 @@ The live version shows in the app (Menu, and About) and at `/version.json` on th
 
 ## [Unreleased]
 
+## [0.20.1] - 2026-12-24
+
 ### Fixed
 - The Far East with 7 or 8 players starts with no credits, as its rulebook says. 6 and 7–8 players are now separate choices, and only 6 players start with 5 credits in each color. A game you already started keeps its credits.
 
