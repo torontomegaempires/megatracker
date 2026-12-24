@@ -10,6 +10,8 @@ The live version shows in the app (Menu, and About) and at `/version.json` on th
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-24
+
 ### Added
 - Shared games have a lobby. After joining with the code, you see who's in and which nations are taken, and choose yours there. The host starts the game when the table is ready; anyone still choosing, or who joins late, goes straight in once they have a nation.
 - When joining a shared game you can sign in to Mega Games, so the game is listed with yours. It's optional: a name is enough.
