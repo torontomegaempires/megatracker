@@ -1,6 +1,6 @@
 // Commodity trade cards, from the trade card division tables in the official Mega Empires
 // rulebooks: The West (chapter 12), The East (chapter 10) and its Scenarios book (10-18
-// players), and The Far East (chapter 14). Hand-written: the original calculator has no
+// players), The Far East (chapter 14), and The Silk Road (chapter 15, 12-30 players). Hand-written: the original calculator has no
 // commodity data.
 import { contrastRatio } from './buildings';
 import type { BlockId } from './index';
@@ -11,8 +11,10 @@ export interface Commodity {
   name: string;
   /** Face value, which is also the stack the card is in. */
   value: number;
-  /** Cards of this commodity in your deck: the most one player can hold. */
+  /** The most cards one set counts: every card in the deck, or the boxes on the card if it has more. */
   max: number;
+  /** Cards in the deck, when there are more than one set counts (21-30 players). */
+  copies?: number;
   /** The main colour of the printed card's background, as #rrggbb. */
   color: string;
   /** Text colour that reads on `color`. */
@@ -50,6 +52,9 @@ const COLORS: Record<string, string> = {
   'fe-yak': '#4a3a30', 'fe-poultry': '#d8a060', 'fe-tin': '#9ca0ac', 'fe-lead': '#55565c',
   'fe-cloves': '#6a3a24', 'fe-nutmeg': '#a87848', 'fe-ruby': '#b0203a', 'fe-obsidian': '#2a2a2c',
   'fe-gold': '#f0b020', 'fe-amber': '#c88418',
+  // The Silk Road's cards for The West (guessed)
+  'fe-honey': '#e0a020', 'fe-lime': '#e4e2d4', 'fe-salt': '#c8c0d0', 'fe-olives': '#7a8030', 'fe-oxen': '#8a5236',
+  'fe-iron': '#b0602a', 'fe-myrrh': '#a05a38', 'fe-amethyst': '#8a5ab0', 'fe-perfume': '#d89ac0',
 };
 
 const ON_DARK = '#ffffff';
@@ -127,12 +132,13 @@ function westEastDeck(...decks: WestEastDeck[]): Commodity[] {
 }
 
 /**
- * Which West/East decks make up a game's cards. Player counts are the PLAYER_COUNTS values: 7 is 7-8,
- * 10 is 10-11, 13 is 13-14, 15 is 15-18, and 0 is an old "other" game (9-player deck).
+ * Which West/East decks make up a game's cards. A count of 7 is 7-8;
+ * 19 and 20 players use the 15-18 decks, and 0 is an old "other" game (9-player deck).
  */
 function westEastDecksFor(block: 'west' | 'east' | 'mega', playerCount: number): WestEastDeck[] {
   // 12+ players split the cards into a West and an East deck, but that only decides where a card
   // is drawn: every card is in play for both blocks, so a hand can hold either deck's cards.
+  if (block === 'east' && (playerCount === 10 || playerCount === 11)) return ['east9']; // from The Silk Road
   if (playerCount >= 15) return ['west15', 'east15'];
   if (playerCount >= 12) return ['west12', 'east12'];
   if (playerCount >= 10) return ['west9']; // 10-11 players use the West's 9-player deck
@@ -167,7 +173,7 @@ const FAR_EAST: Commodity[] = (
   ] as Row[]
 ).map((r) => c(r, `fe-${r[0].toLowerCase()}`));
 
-/** The South box's cards, used only when it is played on its own, with 3-5 players. */
+/** The South box's cards, used when it is played on its own, with 3-5 players, and with The Silk Road. */
 const FAR_EAST_SOUTH: Commodity[] = (
   [
     ['Nuts', 1, 9],
@@ -191,7 +197,7 @@ const FAR_EAST_SOUTH: Commodity[] = (
   ] as Row[]
 ).map((r) => c(r, `fe-${r[0].toLowerCase()}`));
 
-/** The Far East's extra set per stack, used only with 9-11 players. */
+/** The Far East's extra set per stack, used with 9-11 players and with 15 or more. */
 const FAR_EAST_ADDITIONAL: Commodity[] = (
   [
     ['Fruit', 1, 10],
@@ -206,8 +212,41 @@ const FAR_EAST_ADDITIONAL: Commodity[] = (
   ] as Row[]
 ).map((r) => c(r, `fe-${r[0].toLowerCase()}`));
 
+/** The Silk Road's commodities of its own, one per stack: the ones only The West draws, with 21-30 players. */
+const SILK_ROAD: Commodity[] = (
+  [
+    ['Honey', 1, 9],
+    ['Lime', 2, 8],
+    ['Salt', 3, 9],
+    ['Olives', 4, 7],
+    ['Oxen', 5, 7],
+    ['Iron', 6, 5],
+    ['Myrrh', 7, 5],
+    ['Amethyst', 8, 5],
+    ['Perfume', 9, 5],
+  ] as Row[]
+).map((r) => c(r, `fe-${r[0].toLowerCase()}`));
+
+/** The commodities only The East, or only The Far East, draws in The Silk Road's decks. All blocks draw the others. */
+const ONE_BLOCK = new Set(
+  // prettier-ignore
+  ['nuts', 'reed', 'terracotta', 'beans', 'yak', 'silver', 'tea', 'jade', 'gold',
+   'fish', 'bamboo', 'leather', 'rice', 'horses', 'tin', 'cloves', 'ruby', 'porcelain'].map((n) => `fe-${n}`),
+);
+
+/**
+ * The Silk Road's decks for The Far East with another block. Each block draws from its own stacks,
+ * but as in 12-18 player games every card can reach every hand. With 21-30 players The West's
+ * stacks add half as many again of each commodity all three draw, so there are more than one set counts.
+ */
+function silkRoadDeck(playerCount: number): Commodity[] {
+  const boxes = [...FAR_EAST, ...FAR_EAST_SOUTH, ...(playerCount >= 15 ? FAR_EAST_ADDITIONAL : [])];
+  const deck = playerCount < 21 ? boxes : [...boxes.map((x) => (ONE_BLOCK.has(x.id) ? x : { ...x, copies: x.max * 1.5 })), ...SILK_ROAD];
+  return deck.sort((a, b) => a.value - b.value);
+}
+
 const ALL = new Map<string, Commodity>(
-  [...WE_TABLE.map(([name, value]) => c([name, value, 0])), ...FAR_EAST, ...FAR_EAST_SOUTH, ...FAR_EAST_ADDITIONAL].map((x) => [x.id, x]),
+  [...WE_TABLE.map(([name, value]) => c([name, value, 0])), ...FAR_EAST, ...FAR_EAST_SOUTH, ...FAR_EAST_ADDITIONAL, ...SILK_ROAD].map((x) => [x.id, x]),
 );
 
 export function commodityById(id: string): Commodity | undefined {
@@ -216,6 +255,7 @@ export function commodityById(id: string): Commodity | undefined {
 
 /** Commodities in this game's deck, by value. */
 export function commoditiesFor(block: BlockId, playerCount: number): Commodity[] {
+  if (block === 'silk' || block === 'silkfe' || block === 'silk3' || block === 'silk3fe') return silkRoadDeck(playerCount);
   if (block === 'fesouth') return FAR_EAST_SOUTH;
   if (block === 'fareast' || block === 'fenorth') {
     // The Far East adds its extra sets with 9-11 players; its table stops at 11. North
@@ -226,7 +266,17 @@ export function commoditiesFor(block: BlockId, playerCount: number): Commodity[]
   return westEastDeck(...westEastDecksFor(block, playerCount));
 }
 
-/** A set of identical commodities is worth face value × cards². */
-export function setValue(value: number, count: number): number {
-  return value * count * count;
+/**
+ * A set of identical commodities is worth face value × cards². Cards beyond the most a set counts
+ * (`max`, 0 for no limit) make a second set.
+ */
+export function setValue({ value, max }: Pick<Commodity, 'value' | 'max'>, count: number): number {
+  const full = max > 0 ? Math.floor(count / max) : 0;
+  const rest = count - full * max;
+  return value * (full * max * max + rest * rest);
+}
+
+/** How many more cards the last set of this many cards can take: none when it is complete. */
+export function roomInSet({ max }: Pick<Commodity, 'max'>, count: number): number {
+  return count > 0 && count % max === 0 ? 0 : max - (count % max);
 }

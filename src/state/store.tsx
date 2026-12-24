@@ -6,10 +6,13 @@ import { loadBuildings, loadCalamities, loadCreditPicks, loadFunding, loadGoal, 
 
 const STORAGE_KEY = 'megatracker:game';
 
-type RootAction = Action | { type: 'start'; block: BlockId; playerCount: number; buildings?: boolean; heritage?: boolean } | { type: 'reset' };
+type RootAction = Action | { type: 'start'; block: BlockId; playerCount: number; buildings?: boolean; heritage?: boolean; /** The player's nation, by building id, when it is known at the start. */ civ?: string } | { type: 'reset' };
 
 function rootReducer(state: GameState | null, action: RootAction): GameState | null {
-  if (action.type === 'start') return newGame(action.block, action.playerCount, action.buildings, action.heritage);
+  if (action.type === 'start') {
+    const fresh = newGame(action.block, action.playerCount, action.buildings, action.heritage);
+    return action.civ ? { ...fresh, buildings: { ...fresh.buildings, civ: action.civ } } : fresh;
+  }
   if (action.type === 'reset') return null;
   if (!state) return state;
   return gameReducer(state, action);
@@ -32,7 +35,7 @@ function load(): GameState | null {
       funding: loadFunding(data.funding),
       creditPicks: loadCreditPicks(data.creditPicks),
       heritage: loadHeritage(data.heritage),
-      buildings: loadBuildings(data.buildings, data.block),
+      buildings: loadBuildings(data.buildings, data.block, data.playerCount),
       calamities: loadCalamities(data.calamities, data.block),
       ...loadTurns(data),
     };

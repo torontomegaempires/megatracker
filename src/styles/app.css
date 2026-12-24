@@ -2974,3 +2974,23 @@ a.btn {
   height: 36px;
   min-height: 0;
 }
+
+/* ------------------------------------------------- setup with The Far East */
+.nation-pick {
+  justify-content: flex-start;
+  gap: 10px;
+}
+
+.calamity-limit {
+  margin-bottom: 10px;
+  font-size: 14px;
+  color: var(--ink-2);
+}
+
+.calamity-limit p {
+  margin: 0;
+}
+
+.calamity-limit p + p {
+  margin-top: 6px;
+}

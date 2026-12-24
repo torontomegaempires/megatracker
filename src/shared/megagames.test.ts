@@ -44,7 +44,8 @@ describe('Mega Games mapping', () => {
     expect(seatCap('west', 7)).toBe(8);
     expect(seatCap('fareast', 9)).toBe(11);
     expect(seatCap('fenorth', 5)).toBe(5);
-    expect(seatCap('mega', 15)).toBe(18);
+    expect(seatCap('mega', 15)).toBe(15);
+    expect(seatCap('silk3', 30)).toBe(30);
   });
 
   it('shares a North or South game as The Far East, which reads back as The Far East', () => {
@@ -78,13 +79,13 @@ describe('Mega Games mapping', () => {
     expect(advanceSlug('Drama and Poetry')).toBe('drama-and-poetry');
   });
 
-  it('sends the Advance list only for editions Mega Games has a catalogue for', () => {
+  it('sends the Advance list for every game', () => {
     expect(seatUpdate(west, snap({ owned }), 9).advances).toHaveLength(3);
     const farEast = RULES.fe.advances.slice(0, 2).map((a) => a.name);
     for (const block of ['fareast', 'fenorth', 'fesouth'] as const) {
       expect(seatUpdate({ ...west, block }, snap({ owned: farEast }), 9).advances).toEqual(farEast.map((name) => ({ advance: advanceSlug(name) })));
     }
-    expect(seatUpdate({ ...west, block: 'mega' }, snap({ owned }), 9).advances).toBeUndefined();
+    expect(seatUpdate({ ...west, block: 'mega' }, snap({ owned }), 9).advances).toHaveLength(3);
   });
 
   it('scores a game from Mega Games with Megatracker’s rules, taking the A.S.T. guide from the host', async () => {

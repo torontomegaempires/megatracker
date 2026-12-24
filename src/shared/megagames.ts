@@ -4,7 +4,7 @@ import type { AdvanceInput, LiveClient, LiveGame, SeatUpdateRequest, TurnCheckpo
 import { CHECKPOINT_PHASES, createLiveClient, POPULATION_RANGE, TREASURY_RANGE, TURN_RANGE } from '@torontomegaempires/megagames-client';
 import type { MockLiveApi } from '@torontomegaempires/megagames-client/mock';
 import type { BlockId, Credits } from '../data';
-import { BLOCKS, COLORS, rulesFor } from '../data';
+import { BLOCKS, COLORS, rulesFor, seatGame } from '../data';
 import type { GameState } from '../engine/game';
 import type { SeatScore, SeatSnapshot, SharedAstMode } from '../engine/standings';
 import { cleanSnapshot, standings } from '../engine/standings';
@@ -73,12 +73,19 @@ export const EDITION: Record<BlockId, string> = {
   fenorth: 'the-far-east',
   fesouth: 'the-far-east',
   mega: 'mega-empires',
+  silk: 'mega-empires',
+  silkfe: 'mega-empires',
+  silk3: 'mega-empires',
+  silk3fe: 'mega-empires',
 };
 const BLOCK_OF: Record<string, BlockId> = { 'the-west': 'west', 'the-east': 'east', 'the-far-east': 'fareast', 'mega-empires': 'mega' };
-export const blockOfEdition = (slug: string): BlockId | null => BLOCK_OF[slug] ?? null;
-
-/** Editions whose Advances Mega Games knows; for the others a seat sends no Advance list. */
-const ADVANCE_EDITIONS = new Set<BlockId>(['west', 'east', 'fareast', 'fenorth', 'fesouth']);
+/** Mega Empires' games, by the boxes combined. A Mega Games from before combinations says nothing: The West and The East. */
+const BLOCK_OF_COMBINATION: Record<string, BlockId> = { 'west-east': 'mega', 'east-far-east': 'silk', 'west-east-far-east': 'silk3' };
+/** The game an edition and combination make, or null for one Megatracker doesn't track. */
+export function blockOfEdition(slug: string, combination?: string | null): BlockId | null {
+  const block = BLOCK_OF[slug] ?? null;
+  return block === 'mega' && combination ? (BLOCK_OF_COMBINATION[combination] ?? null) : block;
+}
 
 /**
  * An Advance as Mega Games records it: with the card's free credits as `creditChoice` and, for
@@ -110,7 +117,7 @@ export const advanceSlug = (name: string) =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '');
 
-const MAX_PLAYERS: Record<BlockId, number> = { west: 9, east: 9, fareast: 11, fenorth: 5, fesouth: 5, mega: 18 };
+const MAX_PLAYERS: Record<BlockId, number> = { west: 9, east: 11, fareast: 11, fenorth: 5, fesouth: 5, mega: 20, silk: 20, silkfe: 20, silk3: 30, silk3fe: 30 };
 
 /**
  * The most seats a game may take. Megatracker saves a player-count range by its lowest count
@@ -194,14 +201,14 @@ export function progressOf(state: Pick<GameState, 'board' | 'funding' | 'turn' |
  */
 export function seatUpdate(setup: SeatSetup, snapshot: SeatSnapshot, total: number, progress?: SeatProgress): SeatUpdateRequest {
   const state: SeatState = { app: 'megatracker', v: 1, snapshot, astMode: setup.astMode, playerCount: setup.playerCount };
-  if (BLOCKS[setup.block].partOf) state.block = setup.block;
+  if (BLOCKS[setup.block].partOf && !BLOCKS[setup.block].combination) state.block = setup.block;
   const update: SeatUpdateRequest = {
     state: state as unknown as Record<string, unknown>,
     score: total,
     cities: snapshot.cities,
     astPos: snapshot.astPosition,
+    advances: snapshot.owned.map((name) => advanceInput(setup.block, name, snapshot.creditPicks?.[name])),
   };
-  if (ADVANCE_EDITIONS.has(setup.block)) update.advances = snapshot.owned.map((name) => advanceInput(setup.block, name, snapshot.creditPicks?.[name]));
   if (progress) {
     update.population = progress.population;
     update.treasury = progress.treasury;
@@ -251,9 +258,10 @@ export interface TableView {
 }
 
 /** The snapshot a seat shows: its own state when a Megatracker phone saved it, or what Mega Games holds. */
-function snapshotOfSeat(block: BlockId, seat: LiveGame['seats'][number]): SeatSnapshot {
+function snapshotOfSeat(table: BlockId, playerCount: number, seat: LiveGame['seats'][number]): SeatSnapshot {
+  const block = seatGame(table, playerCount, seat.nation);
   const own = seatStateOf(seat.state)?.snapshot;
-  if (own) return cleanSnapshot(block, own);
+  if (own) return cleanSnapshot(block, own, playerCount);
   const bySlug = new Map(rulesFor(block).advances.map((a) => [advanceSlug(a.name), a.name]));
   return cleanSnapshot(block, {
     owned: seat.advances.map((a) => bySlug.get(a.advance)).filter(Boolean),
@@ -265,19 +273,19 @@ function snapshotOfSeat(block: BlockId, seat: LiveGame['seats'][number]): SeatSn
 
 /** Scores a game from Mega Games, or null when it is for an edition Megatracker doesn't track. */
 export function toTableView(game: LiveGame, replace?: { seat: number; snapshot: SeatSnapshot; turn?: number }): TableView | null {
-  const edition = blockOfEdition(game.edition.slug);
+  const edition = blockOfEdition(game.edition.slug, game.combination?.slug);
   if (!edition) return null;
   const hostState = seatStateOf(game.seats.find((s) => s.host)?.state);
   // The host's box of the edition's game (North or South of The Far East), if it says.
   const box = hostState?.block;
-  const block = typeof box === 'string' && box in BLOCKS && BLOCKS[box].partOf === edition ? box : edition;
+  const block = typeof box === 'string' && box in BLOCKS && BLOCKS[box].partOf === edition && !BLOCKS[box].combination ? box : edition;
   const astMode: SharedAstMode = hostState?.astMode === 'expert' ? 'expert' : 'basic';
   const playerCount =
     typeof hostState?.playerCount === 'number' && BLOCKS[block].playerCounts.some((p) => p.value === hostState.playerCount)
       ? hostState.playerCount
       : playerCountOf(block, game.playerCount);
   const bySeat = new Map(game.seats.map((s) => [String(s.seat), s]));
-  const snapshots = new Map(game.seats.map((s) => [String(s.seat), replace?.seat === s.seat ? replace.snapshot : snapshotOfSeat(block, s)]));
+  const snapshots = new Map(game.seats.map((s) => [String(s.seat), replace?.seat === s.seat ? replace.snapshot : snapshotOfSeat(block, playerCount, s)]));
   const rows = standings(
     block,
     astMode,

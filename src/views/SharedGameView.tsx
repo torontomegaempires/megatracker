@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import type { SpecialBuilding } from '../data';
-import { BLOCKS, buildingById, nationByName, nationsByAst, nationsIn, sameGame } from '../data';
+import { BLOCKS, buildingById, nationByName, nationsByAst, nationsIn, sameGame, seatGame } from '../data';
 import type { GameState } from '../engine/game';
 import { newGame, playerCountLabel } from '../engine/game';
 import type { SharedAstMode } from '../engine/standings';
@@ -122,7 +122,7 @@ function Standings({ view, onEndTurn }: { view: TableView; onEndTurn: () => void
       <p className="shared-meta muted">
         {BLOCKS[view.block].name} · {playerCountLabel(view.block, view.playerCount)} players · {astLabel(view.astMode)}
         {view.playedOn && ` · ${playedLabel(view.playedOn)}`}
-        {!sameGame(view.block, game.block) && ` · This phone is tracking ${BLOCKS[game.block].name}`}
+        {!sameTable(view.block, game.block) && ` · This phone is tracking ${BLOCKS[game.block].name}`}
       </p>
       <RecordLine view={view} />
 
@@ -153,7 +153,7 @@ function Standings({ view, onEndTurn }: { view: TableView; onEndTurn: () => void
           />
         ))}
       </ol>
-      <p className="muted shared-formula">Score: Advance VP + cities + 5 per A.S.T. space moved + special-building VP + 5 for reaching the Late Iron Age alone{view.block === 'mega' && view.playerCount >= 12 && ' (or two players, one from each trade block)'}.</p>
+      <p className="muted shared-formula">Score: Advance VP + cities + 5 per A.S.T. space moved + special-building VP + 5 for reaching the Late Iron Age alone{BLOCKS[view.block].combination && view.playerCount >= 12 && (view.playerCount >= 21 ? ' (or two or three players, each from a different trade block)' : ' (or two players, one from each trade block)')}.</p>
 
       {error && (
         <p className="shared-error" role="alert">
@@ -407,10 +407,13 @@ function ShareCode({ code }: { code: string }) {
   );
 }
 
+/** Whether two games can be at one table: the same game, or the two sides of one. */
+const sameTable = (a: GameState['block'], b: GameState['block']) => sameGame(BLOCKS[a].sides?.we ?? a, BLOCKS[b].sides?.we ?? b);
+
 /** The nations of this game still free to pick, in A.S.T. order: those no one at the table has taken. */
-export function freeNations(block: GameState['block'], taken: string[]): SpecialBuilding[] {
+export function freeNations(block: GameState['block'], playerCount: number, taken: string[]): SpecialBuilding[] {
   const takenIds = new Set(taken.map((t) => nationByName(t)?.id ?? t.trim().toLowerCase()));
-  return nationsByAst(nationsIn(block)).filter((n) => !takenIds.has(n.id) && !takenIds.has(n.civ.toLowerCase()));
+  return nationsByAst(nationsIn(block, playerCount)).filter((n) => !takenIds.has(n.id) && !takenIds.has(n.civ.toLowerCase()));
 }
 
 function PlayerFields({
@@ -490,7 +493,7 @@ export function CreateSheet({
   const block = setup?.block ?? game?.block;
   const playerCount = setup?.playerCount ?? game?.playerCount;
   const [name, setName] = useState(() => draft0?.playerName ?? savedPlayerName());
-  const [nation, setNation] = useState(() => draft0?.nation ?? defaultNation(game));
+  const [nation, setNation] = useState(() => draft0?.nation ?? setupProp?.nation ?? defaultNation(game));
   const [astMode, setAstMode] = useState<SharedAstMode>(() => draft0?.astMode ?? (game?.view.ast === 'expert' ? 'expert' : 'basic'));
   const [gameName, setGameName] = useState(() => draft0?.gameName ?? suggestGameName());
   const [isPublic, setIsPublic] = useState(() => draft0?.isPublic ?? false);
@@ -500,7 +503,8 @@ export function CreateSheet({
   const gameNameId = useId();
   if (!block || playerCount === undefined) return null;
 
-  const nations = freeNations(block, []);
+  // Sharing the game this phone tracks, only nations with the Advances it holds make sense.
+  const nations = freeNations(block, playerCount, []).filter((n) => setup || seatGame(block, playerCount, n.civ) === block);
   const picked = nations.some((n) => n.civ === nation) ? nation : '';
   const draft = (): CreateDraft => ({ playerName: name.trim(), nation: picked, astMode, gameName: gameName.trim(), isPublic, setup });
   const ready = !!name.trim() && !!picked && !!gameName.trim();
@@ -538,7 +542,7 @@ export function CreateSheet({
     setError(null);
     try {
       await create(draft(), pass);
-      if (setup) dispatch({ type: 'start', block: setup.block, playerCount: setup.playerCount, buildings: setup.buildings, heritage: setup.heritage });
+      if (setup) dispatch({ type: 'start', block: seatGame(setup.block, setup.playerCount, picked), playerCount: setup.playerCount, buildings: setup.buildings, heritage: setup.heritage });
       dispatch({ type: 'setView', view: { ast: astMode } });
       onCreated?.();
       onClose();
@@ -652,11 +656,13 @@ export function JoinSheet({ initialCode, onJoined, onClose }: { initialCode: str
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const codeId = useId();
-  const differentBlock = !!game && !!found && !sameGame(found.block, game.block);
   const taken = found ? found.standings.map((s) => s.nation) : [];
-  const nations = found ? freeNations(found.block, taken) : [];
+  const nations = found ? freeNations(found.block, found.playerCount, taken) : [];
   // A nation someone at the table already has (or one not in this game) isn't offered, so it isn't picked.
   const picked = nations.some((n) => n.civ === nation) ? nation : '';
+  // In a game with two sets of Advances, the nation picked says which this phone tracks.
+  const joining = found && (picked || !game || found.playerCount !== game.playerCount ? seatGame(found.block, found.playerCount, picked) : sameTable(found.block, game.block) ? game.block : found.block);
+  const differentBlock = !!game && !!joining && !sameGame(joining, game.block);
 
   const find = async () => {
     setBusy(true);
@@ -673,16 +679,16 @@ export function JoinSheet({ initialCode, onJoined, onClose }: { initialCode: str
   };
 
   const submit = async () => {
-    if (!found) return;
-    if (differentBlock && !window.confirm(`Game ${found.code} is ${BLOCKS[found.block].name}. Joining starts a new game on this phone and clears your Advances and credits.`))
+    if (!found || !joining) return;
+    if (differentBlock && !window.confirm(`Game ${found.code} is ${BLOCKS[found.block].name}. Joining it as ${picked} starts a new game on this phone and clears your Advances and credits.`))
       return;
     setBusy(true);
     setError(null);
     const fresh = !game || differentBlock;
     try {
-      const from = fresh ? newGame(found.block, found.playerCount) : game;
+      const from = fresh ? newGame(joining, found.playerCount) : game;
       const v = await join(found, name.trim(), picked, snapshotOf(from), progressOf(from));
-      if (fresh) dispatch({ type: 'start', block: v.block, playerCount: v.playerCount });
+      if (fresh) dispatch({ type: 'start', block: joining, playerCount: v.playerCount });
       dispatch({ type: 'setView', view: { ast: v.astMode } });
       onJoined?.();
       onClose();
@@ -734,7 +740,7 @@ export function JoinSheet({ initialCode, onJoined, onClose }: { initialCode: str
         ) : (
           <>
             <PlayerFields name={name} nation={picked} setName={setName} setNation={setNation} nations={nations} taken={taken} />
-            {differentBlock && <p className="hint">This phone is tracking {BLOCKS[game!.block].name}: joining starts a new game for {BLOCKS[found.block].name}.</p>}
+            {differentBlock && <p className="hint">{sameTable(found.block, game!.block) ? `This phone is tracking a nation with the other set of Advances: joining as ${picked} starts a new game.` : `This phone is tracking ${BLOCKS[game!.block].name}: joining starts a new game for ${BLOCKS[found.block].name}.`}</p>}
           </>
         )}
         {error && (

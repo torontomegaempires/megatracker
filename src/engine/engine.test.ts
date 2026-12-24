@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BLOCKS, blockParts, buildingsIn, nationsByAst, commoditiesFor, commodityById, contrastRatio, nationByName, nationsIn, RULES, rulesFor, sameGame, SPECIAL_BUILDINGS, TOP_BLOCKS } from '../data';
 import { choiceReady, choiceTap } from './credits';
 import type { GameState } from './game';
-import { heritageOffer, loadBuildings, loadFunding, loadHeritage, loadGoal, loadView, newGame, PLAYER_COUNTS, playerCountLabel, reducer, zeroCredits } from './game';
+import { heritageOffer, loadBuildings, loadFunding, loadHeritage, loadGoal, loadView, newGame, playerCountLabel, reducer, zeroCredits } from './game';
 import { handLimit, reviewSpend, suggestSpend } from './spend';
 import { astStatus, bestSubstitution, buildingPoints, cost, costSummary, funds, fundsBreakdown, goalProgress, mapFromStock, potentialCities, tokenCount, specialAbilities, tradeCardCost, victoryPoints, visibleAdvances, worsenedCalamities } from './selectors';
 
@@ -57,13 +57,11 @@ describe('setup', () => {
   it('offers each game its own player counts', () => {
     const labels = (block: keyof typeof BLOCKS) => BLOCKS[block].playerCounts.map((p) => p.label);
     expect(labels('west')).toEqual(['3', '4', '5', '6', '7–8', '9']);
-    expect(labels('east')).toEqual(labels('west'));
+    expect(labels('east')).toEqual([...labels('west'), '10', '11']); // with The Silk Road
     expect(labels('fareast')).toEqual(['6–8', '9–11']); // 3–5 players is one box, North or South
-    expect(labels('mega')).toEqual(['10–11', '12', '13–14', '15–18']);
+    expect(labels('mega')).toEqual(['10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20']);
     expect(labels('fenorth')).toEqual(['3', '4', '5']);
     expect(labels('fesouth')).toEqual(['3', '4', '5']);
-    // Every choice is one the shared game server accepts.
-    for (const b of Object.values(BLOCKS)) for (const p of b.playerCounts) expect(PLAYER_COUNTS.some((x) => x.value === p.value)).toBe(true);
     expect(playerCountLabel('fareast', 6)).toBe('6–8');
     expect(playerCountLabel('west', 6)).toBe('6');
     expect(playerCountLabel('west', 13)).toBe('13–14'); // games saved before Mega Empires was its own choice
@@ -320,7 +318,8 @@ describe('trade hand', () => {
     expect(deck('east', 3)).toMatchObject({ Flax: 9, Silk: 4 });
     expect(deck('west', 9)).toMatchObject({ Bone: 8, Amber: 4 });
     expect(deck('east', 9)).toMatchObject({ Bone: 8, Flax: 9 });
-    expect(deck('east', 10)).toEqual(deck('west', 9)); // 10–11 use the West's 9-player deck
+    expect(deck('east', 10)).toEqual(deck('east', 9)); // The Silk Road's 10–11 for The East
+    expect(deck('west', 10)).toEqual(deck('west', 9));
     // 12–14: the West and East split decks only set where cards are drawn; both blocks hold all of them
     expect(deck('west', 12)).toMatchObject({ Ochre: 9, Flax: 9, Clay: 9, Hides: 9, Iron: 8, Gold: 5, Pearls: 5, Silk: 4 });
     expect(deck('east', 12)).toEqual(deck('west', 12));

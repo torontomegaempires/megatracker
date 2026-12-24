@@ -1,5 +1,5 @@
 import type { Advance, Calamity, Commodity, RuleData, RuleSet, TradePower } from '../data';
-import { buildingById, buildingCost, SPECIAL_BUILDING_VP, commoditiesFor, commodityById, rulesFor, setValue } from '../data';
+import { buildingById, buildingCost, SPECIAL_BUILDING_VP, commoditiesFor, commodityById, roomInSet, rulesFor, setValue } from '../data';
 import type { AstMode, BuildingsState, FilterId, FreePick, GameState, SortId } from './game';
 import { TOKEN_POOL } from './game';
 
@@ -135,12 +135,12 @@ function substitutions(state: GameState): Substitution[] {
   const { deck, piles } = turnedIn(state);
   const out: Substitution[] = [];
   for (const set of piles) {
-    if (!deck.has(set.c.id) || set.n >= set.c.max) continue;
-    const added = setValue(set.c.value, set.n + 1) - setValue(set.c.value, set.n);
+    if (!deck.has(set.c.id) || roomInSet(set.c, set.n) === 0) continue;
+    const added = setValue(set.c, set.n + 1) - setValue(set.c, set.n);
     for (const sub of piles) {
       if (sub.c.id === set.c.id) continue;
       if (higherOnly ? sub.c.value <= set.c.value : sub.c.value < set.c.value) continue;
-      const gain = added - (setValue(sub.c.value, sub.n) - setValue(sub.c.value, sub.n - 1));
+      const gain = added - (setValue(sub.c, sub.n) - setValue(sub.c, sub.n - 1));
       out.push({ advance, substitute: sub.c, set: set.c, gain });
     }
   }
@@ -152,7 +152,7 @@ function substitutions(state: GameState): Substitution[] {
  * gains more with each card added, so every split is tried (sets by number of cards).
  */
 function placeBuildingCards(deck: Map<string, Commodity>, piles: Pile[], count: number): Omit<BuildingCards, 'sacrificed' | 'heritage'> {
-  const open = piles.filter((p) => p.n > 0 && deck.has(p.c.id) && p.n < p.c.max);
+  const open = piles.filter((p) => p.n > 0 && deck.has(p.c.id) && roomInSet(p.c, p.n) > 0);
   // best[i][r]: the most gained from sets i.. with r cards to place, and how many go to set i.
   const best: { gain: number; take: number }[][] = Array.from({ length: open.length + 1 }, () =>
     Array.from({ length: count + 1 }, () => ({ gain: 0, take: 0 })),
@@ -162,8 +162,8 @@ function placeBuildingCards(deck: Map<string, Commodity>, piles: Pile[], count: 
     for (let r = 0; r <= count; r++) {
       let top = best[i + 1][r];
       let take = 0;
-      for (let k = 1; k <= Math.min(r, c.max - n); k++) {
-        const gain = setValue(c.value, n + k) - setValue(c.value, n) + best[i + 1][r - k].gain;
+      for (let k = 1; k <= Math.min(r, roomInSet(c, n)); k++) {
+        const gain = setValue(c, n + k) - setValue(c, n) + best[i + 1][r - k].gain;
         if (gain > top.gain) {
           top = { gain, take: k };
           take = k;
@@ -216,7 +216,7 @@ export function fundsBreakdown(state: GameState): FundsBreakdown {
   let held = 0;
   let heldCards = 0;
   for (const [id, n] of Object.entries(hand)) {
-    const value = setValue(commodityById(id)?.value ?? 0, n);
+    const value = setValue(commodityById(id) ?? { value: 0, max: 0 }, n);
     if (heldIds.includes(id)) {
       held += value;
       heldCards += n;
@@ -684,6 +684,26 @@ export function tradeCardCost(state: GameState, tokens: number): number {
   return literature && tokens > 1 ? tokens - 1 : tokens;
 }
 
+/**
+ * What The Silk Road adds to an Advance when The Far East joins another block, as each box's cards
+ * don't know the other's. In our own words, from its chapter on card-specific rules.
+ */
+const COMBINED_NOTES: Record<string, string> = {
+  'Cultural Ascendancy': 'Players holding Gunpowder can also ignore it.',
+  Diplomacy: 'Players holding Gunpowder can also ignore it. Military Strategy doesn’t count as Military here.',
+  Engineering: 'It doesn’t protect you from an attacker holding Gunpowder.',
+  Military: 'Counts the same as Military Strategy for movement: holders of either move last, in census order.',
+  'Military Strategy': 'Counts the same as Military for movement: holders of either move last, in census order.',
+  Monotheism: 'You can’t annex units of players holding Esoteric Doctrine.',
+  Politics: 'You can’t annex units of players holding Esoteric Doctrine. Political Influence is a different Advance and doesn’t block it.',
+  'Primal Philosophy': 'Compare your number of Advances only with players in your own block.',
+  'Spiritual Guidance': 'For Regression, compare your A.S.T. position only with players in your own block.',
+};
+
+export function combinedNote(state: GameState, advance: string): string | null {
+  return rulesFor(state.block).combined ? (COMBINED_NOTES[advance] ?? null) : null;
+}
+
 export interface SpecialAbility {
   advance: Advance;
   text: string;
@@ -699,7 +719,7 @@ export function specialAbilities(state: GameState): SpecialAbility[] {
       advance: a,
       text: a.special!.replace(
         'you are the single player with the fewest Civilization Advances',
-        `your number of Advances (${state.owned.length}) is less than everyone else's`,
+        `your number of Advances (${state.owned.length}) is less than everyone else's${rules.combined ? ' in your block' : ''}`,
       ),
     }));
 }
