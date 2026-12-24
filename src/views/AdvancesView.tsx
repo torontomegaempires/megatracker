@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import type { Advance } from '../data';
-import { buildingById, COLOR_NAMES, COLORS, SPECIAL_BUILDING_VP } from '../data';
+import { BLOCKS, buildingById, COLOR_NAMES, COLORS, SPECIAL_BUILDING_VP } from '../data';
 import type { FilterId, GameState, SortId } from '../engine/game';
 import { isBarred } from '../engine/game';
 import { chainDiscount, cost, costSummary, funds, onGoal, SPECIAL_BUILDING_NAME, visibleAdvances, worsenedCalamities } from '../engine/selectors';
@@ -8,6 +8,7 @@ import { Icon } from '../components/Icon';
 import { advanceColors, GREY_FIELD } from '../components/ui';
 import { reviewSpend, suggestSpend } from '../engine/spend';
 import { useGame } from '../state/store';
+import { usePlayerNation } from './BoardFields';
 import { PaySheet, spendText } from './PaySheet';
 import { BuildingSheet } from './Sheets';
 
@@ -52,8 +53,9 @@ function cardBonuses(a: Advance): CardBonus[] {
   return [];
 }
 
-export function AdvancesView({ onOpen, onFunds }: { onOpen: (name: string) => void; onFunds: () => void }) {
+export function AdvancesView({ onOpen, onNation, onFunds }: { onOpen: (name: string) => void; onNation: () => void; onFunds: () => void }) {
   const { game, dispatch } = useGame();
+  const nation = usePlayerNation();
   const listing = visibleAdvances(game);
   const available = funds(game);
   const setView = (view: Partial<GameState['view']>) => dispatch({ type: 'setView', view });
@@ -61,6 +63,16 @@ export function AdvancesView({ onOpen, onFunds }: { onOpen: (name: string) => vo
 
   return (
     <>
+      {!nation && BLOCKS[game.block].sides && (
+        <div className="notice" role="status">
+          <span className="grow">
+            These are {BLOCKS[game.block].rules === 'fe' ? 'The Far East’s' : 'The West and The East’s'} Civilization Advances. Your nation decides which you buy.
+          </span>
+          <button type="button" className="btn" onClick={onNation}>
+            Choose nation
+          </button>
+        </div>
+      )}
       {game.freePick ? (
         <div className="notice notice-accent" role="status">
           <Icon name="specials" />

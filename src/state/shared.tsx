@@ -1,14 +1,15 @@
 import type { CreateGameRequest, LiveGame } from '@torontomegaempires/megagames-client';
 import { isNewerView, LiveApiError, normalizeCode } from '@torontomegaempires/megagames-client';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { BLOCKS, nationByName, sameGame, seatGame } from '../data';
+import { BLOCKS, buildingIn, nationByName, sameGame, sameTable, seatGame } from '../data';
 import type { SeatSnapshot } from '../engine/standings';
 import { astMove, checkpointScore, snapshotOf, tableSeats } from '../engine/standings';
 import { turnStep } from '../engine/sequence';
 import type { GameState } from '../engine/game';
-import { newGame } from '../engine/game';
+import { newGame, reducer } from '../engine/game';
 import type { CreateDraft, GroupPass, JoinReturn, PlayerPass, SignInReturn } from '../shared/connect';
 import { readJoinReturn, readSignInReturn } from '../shared/connect';
+import { turnSeats } from '../shared/lobby';
 import { localDate } from '../shared/gameNames';
 import { connectLive } from '../shared/live';
 import type { SeatSetup, TableView } from '../shared/megagames';
@@ -32,8 +33,8 @@ const POLL_INTERVAL = 8_000;
 export interface Seat extends OutboxSeat, SeatSetup {
   host: boolean;
   /**
-   * In the lobby, or choosing a nation in a game already under way. The game itself starts on this
-   * phone, and its saves begin, once the game has started and the seat has a nation.
+   * In the lobby. The game starts on this phone once the host starts it, with or without a nation;
+   * its saves begin once the seat has one.
    */
   entering?: boolean;
   /** The optional modules to start the game with, from the host's choices. */
@@ -66,7 +67,7 @@ interface Shared {
   find: (code: string) => Promise<TableView>;
   /** Joins without a nation, which is chosen next. A player pass ties the seat to their account. */
   join: (found: TableView, name: string, pass: PlayerPass | null) => Promise<void>;
-  /** Chooses this phone's nation, or changes it while the game is in its lobby. */
+  /** Chooses this phone's nation, or changes it: in the lobby, or until its turn 1 ends. */
   choose: (nation: string) => Promise<void>;
   /** The host starts the game for everyone in the lobby. */
   startTable: () => Promise<void>;
@@ -229,7 +230,8 @@ export function SharedProvider({ children }: { children: ReactNode }) {
         return;
       }
       if (![...g.seats, ...(g.waiting ?? [])].some((x) => x.seat === s.seat)) {
-        lost(`You’re no longer in game ${s.code}: the host removed you.`);
+        // Ending a game drops whoever never chose a nation.
+        lost(g.status !== 'live' ? `Game ${s.code} has ended.` : `You’re no longer in game ${s.code}: the host removed you.`);
         return;
       }
       latest.current = g;
@@ -313,29 +315,41 @@ export function SharedProvider({ children }: { children: ReactNode }) {
   }, [shown, seat, snapshot, turn]);
   const ended = view?.status === 'ended';
 
-  // Out of the lobby: the game has started and this phone has its nation, so start (or carry on
-  // with) that game here. This phone's saves begin then.
+  // Out of the lobby: the game has started, so start (or carry on with) it here. Without a nation yet,
+  // it starts with the table's cards; choosing one later switches them if need be.
   useEffect(() => {
     if (!seat?.entering || !view || view.code !== seat.code || view.lobby || view.status !== 'active') return;
     const nation = view.standings.find((r) => r.seat === seat.seat)?.nation;
-    if (!nation) return;
+    // Nobody knows yet which box is played: stay in the lobby until the host's nation says.
+    if (!nation && view.boxUnknown) return;
     const { playerCount, astMode } = view;
-    const block = seatGame(view.block, playerCount, nation);
-    const civ = nationByName(nation)?.id;
-    const carried = carriesOn(game, view, nation);
-    if (carried) dispatch({ type: 'setBuildings', buildings: { civ } });
+    const block = nation ? seatGame(view.block, playerCount, nation) : view.block;
+    const civ = nation ? nationByName(nation)?.id : undefined;
+    const carried = nation ? carriesOn(game, view, nation) : !!game && sameTable(view.block, game.block);
+    if (carried) dispatch({ type: 'setBuildings', buildings: { civ: civ ?? null } });
     else dispatch({ type: 'start', block, playerCount, buildings: seat.modules?.buildings, heritage: seat.modules?.heritage, civ });
     dispatch({ type: 'setView', view: { ast: astMode } });
     patchSeat({ entering: false, block: carried && game ? game.block : block, playerCount, astMode });
     outbox.start(seat, null);
   }, [seat, view, game, dispatch, patchSeat, outbox]);
 
+  // The server's word on this seat's nation wins, such as when the answer to choosing it was lost.
+  useEffect(() => {
+    if (!seat || seat.entering || !game || view?.code !== seat.code || view.status !== 'active') return;
+    const nation = view.standings.find((r) => r.seat === seat.seat)?.nation;
+    const civ = nation && nationByName(nation)?.id;
+    if (!civ || civ === game.buildings.civ || !buildingIn(game.block, civ, game.playerCount)) return;
+    dispatch({ type: 'setNation', civ });
+    const block = seatGame(game.block, game.playerCount, nation);
+    if (block !== game.block) patchSeat({ block });
+  }, [seat, view, game, dispatch, patchSeat]);
+
   // The table's turn: start the next one once every seat has ended this one (or the host moved
   // the table on), and catch up with the table after joining late. `turn` on the action keeps a
   // repeated run from moving on twice.
   const step = useMemo(() => {
     if (!game || !seat || seat.entering || !view || view.code !== seat.code || view.status !== 'active') return null;
-    return turnStep(view.standings, seat.seat, game.turn, game.ended?.turn === game.turn);
+    return turnStep(turnSeats(view), seat.seat, game.turn, game.ended?.turn === game.turn);
   }, [game, seat, view]);
   useEffect(() => {
     if (!game || !seat || !view || !step) return;
@@ -360,6 +374,8 @@ export function SharedProvider({ children }: { children: ReactNode }) {
   // stored before it is sent, so it survives a reload; it goes out shortly after.
   useEffect(() => {
     if (!seat || seat.entering || !snapshot || !progress || ended) return;
+    // Without a nation there is no seat to save yet; choosing one sends everything so far.
+    if (!latest.current?.seats.some((s) => s.seat === seat.seat)) return;
     const snap = JSON.parse(snapshot) as SeatSnapshot;
     const body = seatUpdate(seat, snap, totalWith(latest.current, seat.seat, seat, snap), JSON.parse(progress) as SeatProgress);
     if (!outbox.saveSeat(seat, body)) return;
@@ -448,7 +464,23 @@ export function SharedProvider({ children }: { children: ReactNode }) {
     async (nation: string) => {
       const s = seatRef.current;
       const table = latest.current && toTableView(latest.current);
-      if (!s?.entering || !table) return;
+      if (!s || !table) return;
+      if (!s.entering) {
+        const civ = nationByName(nation)?.id;
+        if (!game || !civ) return;
+        // Saves still waiting hold the old nation's cards: they go first, or not at all.
+        await flush();
+        const next = reducer(game, { type: 'setNation', civ });
+        const body = seatBody({ block: next.block, playerCount: s.playerCount, astMode: s.astMode }, next);
+        const g = await client.chooseNation(s.code, s.seat, s.token, { nation, ...body });
+        // Left or removed while the answer was on its way.
+        if (seatRef.current?.code !== s.code || seatRef.current.seat !== s.seat) return;
+        dispatch({ type: 'setNation', civ });
+        patchSeat({ block: next.block });
+        if (!outbox.finishing(s)) outbox.start(s, body);
+        show(g);
+        return;
+      }
       // The host's own choices stand; everyone else follows the table's.
       const { playerCount, astMode } = s.host ? s : table;
       const block = seatGame(s.host ? s.block : table.block, playerCount, nation);
@@ -460,7 +492,7 @@ export function SharedProvider({ children }: { children: ReactNode }) {
       });
       show(g);
     },
-    [game, show, latest],
+    [game, show, latest, flush, dispatch, patchSeat, outbox],
   );
 
   const startTable = useCallback(async () => {

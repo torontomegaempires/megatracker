@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { BLOCKS, buildingById, COLOR_NAMES, COLORS, ERAS, nationByName } from '../data';
+import { BLOCKS, COLOR_NAMES, COLORS, ERAS, nationByName } from '../data';
 import type { AstMode } from '../engine/game';
 import { heritageOffer } from '../engine/game';
 import { astStatus, buildingsOn, costSummary, specialAbilities, victoryPoints } from '../engine/selectors';
@@ -15,7 +15,7 @@ import { SharedGameView } from './SharedGameView';
 import type { JoinReturn, SignInReturn } from '../shared/connect';
 import { CalamitiesView, CalamityTray, CitiesView, SpecialsView, TradeView } from './OtherViews';
 import { FeedbackSheet } from './FeedbackSheet';
-import { BoardSheet, BoardStrip, EndTurnSheet } from './BoardFields';
+import { BoardSheet, BoardStrip, EndTurnSheet, usePlayerNation } from './BoardFields';
 import { AdvanceSheet, CalamitySheet, CreditChoiceSheet, EraSheet, NationSheet, ResolveSheet } from './Sheets';
 
 type Tab = 'advances' | 'cities' | 'trade' | 'calamities' | 'specials' | 'game';
@@ -35,11 +35,9 @@ const TABS: { id: Tab; label: string; icon: IconName }[] = [
 function NationButton({ onClick }: { onClick: () => void }) {
   const { game } = useGame();
   const { seat, view } = useShared();
-  const seated = seat && view?.code === seat.code ? view.standings.find((r) => r.seat === seat.seat)?.nation : undefined;
-  const chosen = game.buildings.civ ? buildingById(game.buildings.civ)?.civ : undefined;
-  const nation = seated || chosen;
-  // Fixed for as long as the shared game runs (NationSheet says so).
-  const locked = !!seated && view?.status === 'active';
+  const nation = usePlayerNation();
+  // Fixed in a shared game once turn 1 is over (NationSheet says so).
+  const locked = !!nation && !!seat && view?.status === 'active' && (game.turn > 1 || game.ended?.turn === game.turn);
   const color = nation ? nationByName(nation)?.color : undefined;
   return (
     <button
@@ -134,6 +132,7 @@ export function GameScreen({
         {tab === 'advances' && (
           <AdvancesView
             onOpen={(name) => setOverlay({ kind: 'advance', name })}
+            onNation={() => setOverlay({ kind: 'nation' })}
             onFunds={() => {
               setTab('trade');
               setFocusHand(true);
@@ -143,7 +142,7 @@ export function GameScreen({
         {tab === 'cities' && <CitiesView onPurchase={() => setTab('advances')} onBuild={() => setOverlay({ kind: 'board', focus: 'build' })} />}
         {tab === 'trade' && <TradeView focusHand={focusHand} onFocused={clearFocusHand} />}
         {tab === 'calamities' && <CalamitiesView onOpen={(name) => setOverlay({ kind: 'calamity', name })} />}
-        {tab === 'game' && <SharedGameView onEndTurn={() => setOverlay({ kind: 'endTurn' })} joinCode={joinCode} onJoinHandled={onJoinHandled} signIn={signIn} joinSignIn={joinSignIn} onSignInHandled={onSignInHandled} />}
+        {tab === 'game' && <SharedGameView onEndTurn={() => setOverlay({ kind: 'endTurn' })} onNation={() => setOverlay({ kind: 'nation' })} joinCode={joinCode} onJoinHandled={onJoinHandled} signIn={signIn} joinSignIn={joinSignIn} onSignInHandled={onSignInHandled} />}
         {tab === 'specials' && <SpecialsView onActivated={(toAdvances) => toAdvances && setTab('advances')} />}
       </main>
 

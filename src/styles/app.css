@@ -3063,9 +3063,20 @@ form > p.hint,
   color: var(--ink-2);
 }
 
-.shared-waiting {
-  margin: 10px 2px 0;
+.shared-choose {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
   font-size: 14px;
+}
+
+.shared-choose .grow {
+  flex: 1;
+}
+
+.nation-note {
+  margin: 0 0 10px;
 }
 
 .calamity-limit {

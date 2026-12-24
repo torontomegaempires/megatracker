@@ -9,6 +9,7 @@ import { Sheet } from '../components/Sheet';
 import { Segmented, Stepper } from '../components/ui';
 import { useShared } from '../state/shared';
 import { useGame } from '../state/store';
+import { NationSheet } from './Sheets';
 
 /*
  * Cities, population, treasury and A.S.T. position: the counts the sequence of play keeps asking
@@ -532,11 +533,13 @@ export function BoardSheet({ onClose, focus, onEndTurn }: { onClose: () => void;
   );
 }
 
-/** The nation this player plays: the one they joined a shared game as, or else the one they chose. */
+/** The nation this player plays: their seat's in a shared game (none until they choose), or else the one they chose. */
 export function usePlayerNation(): string | undefined {
   const { game } = useGame();
   const { seat, view } = useShared();
-  const seated = seat && view?.code === seat.code ? view.standings.find((r) => r.seat === seat.seat)?.nation : undefined;
+  const table = seat && view?.code === seat.code ? view : null;
+  const seated = table?.standings.find((r) => r.seat === seat!.seat)?.nation;
+  if (table?.status === 'active') return seated;
   return seated || (game.buildings.civ ? buildingById(game.buildings.civ)?.civ : undefined);
 }
 
@@ -576,7 +579,8 @@ function useTurnScoring(): { mode: SharedAstMode; seats: TableSeats | null } {
 /**
  * The end-of-turn checkpoint: check cities, population and treasury, and see whether the
  * succession marker moves (the rules decide; it can't be changed here). In a shared game the
- * turn then waits for the rest of the table; alone, the next turn starts at once.
+ * turn then waits for the rest of the table; alone, the next turn starts at once. A player with no
+ * nation yet chooses it first.
  */
 export function EndTurnSheet({ onClose }: { onClose: () => void }) {
   const { game, dispatch } = useGame();
@@ -592,6 +596,8 @@ export function EndTurnSheet({ onClose }: { onClose: () => void }) {
     else dispatch({ type: 'endTurn', astPosition: move.to, score, at, turn: game.turn });
     onClose();
   };
+  // A turn can't end without a nation: choosing one leads on to ending it.
+  if (!nation) return <NationSheet subtitle={`Choose your nation to end turn ${game.turn}`} onClose={onClose} onPicked={() => {}} />;
   return (
     <Sheet
       title={`End turn ${game.turn}`}

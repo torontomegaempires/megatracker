@@ -2,6 +2,7 @@
 import type { SpecialBuilding } from '../data';
 import { nationByName, nationsByAst, nationsIn, seatGame } from '../data';
 import type { GameState } from '../engine/game';
+import type { TurnSeat } from '../engine/sequence';
 import type { TableView } from './megagames';
 
 export interface LobbyPlayer {
@@ -18,6 +19,14 @@ export function lobbyPlayers(view: Pick<TableView, 'standings' | 'waiting'>): Lo
     ...view.standings.map(({ seat, name, host, nation }) => ({ seat, name, host, nation })),
     ...view.waiting.map((w) => ({ ...w, nation: null })),
   ].sort((a, b) => a.seat - b.seat);
+}
+
+/** Everyone the table's turn waits for: the seats, and whoever is still choosing a nation, who can't have ended a turn yet. */
+export function turnSeats(view: Pick<TableView, 'standings' | 'waiting'>): (TurnSeat & { label: string })[] {
+  return [
+    ...view.standings.map(({ seat, turn, ended, movedOn, nation }) => ({ seat, turn, ended, movedOn, label: nation })),
+    ...view.waiting.map(({ seat, name }) => ({ seat, turn: null, ended: null, movedOn: null, label: name })),
+  ];
 }
 
 /** The nations of this game still free to pick, in A.S.T. order: those no one at the table has taken. */
