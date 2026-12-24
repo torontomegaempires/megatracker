@@ -10,6 +10,8 @@ The live version shows in the app (Menu, and About) and at `/version.json` on th
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-23
+
 ### Changed
 - Player counts that play alike share one button again: Mega Empires has seven, from 10–11 to 30, and The East has 10–11. Only creating a shared game of Mega Empires asks for the exact number, which decides the block some nations belong to.
 
