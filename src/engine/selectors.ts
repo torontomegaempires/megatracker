@@ -435,7 +435,7 @@ export function goalProgress(state: GameState): GoalProgress {
 }
 
 // ---------------------------------------------------------------------------
-// Archaeological Succession Table guide
+// Archaeological Succession Timeline guide
 
 export interface AstAge {
   abbr: string;

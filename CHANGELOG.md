@@ -10,6 +10,9 @@ The live version shows in the app (Menu, and About) and at `/version.json` on th
 
 ## [Unreleased]
 
+### Changed
+- The A.S.T. guide in the Menu now uses the name Archaeological Succession Timeline.
+
 ## [0.21.0] - 2026-12-24
 
 ### Added

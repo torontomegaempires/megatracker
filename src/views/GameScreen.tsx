@@ -194,7 +194,7 @@ function AstBar() {
     );
   }
   return (
-    <div className="ast" aria-label={`Archaeological Succession Table progress toward ${ast.next.name}`}>
+    <div className="ast" aria-label={`Archaeological Succession Timeline progress toward ${ast.next.name}`}>
       <div className="ast-row">
         <span className="ast-age">{ast.current.abbr}</span>
         <div
@@ -225,7 +225,7 @@ function MenuSheet({ onClose, onAbout, onFeedback }: { onClose: () => void; onAb
   return (
     <Sheet title="Menu" onClose={onClose}>
       <div className="section">
-        <h3>Archaeological Succession Table guide</h3>
+        <h3>Archaeological Succession Timeline guide</h3>
         <Segmented<AstMode>
           label="AST guide"
           value={game.view.ast}
