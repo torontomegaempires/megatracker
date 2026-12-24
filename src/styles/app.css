@@ -2382,14 +2382,6 @@ dialog.sheet::backdrop {
 }
 
 /* ------------------------------------------------------------ shared game */
-.setup-join {
-  display: grid;
-  gap: 8px;
-  margin-top: 22px;
-  text-align: center;
-  font-size: 14px;
-}
-
 .shared-actions {
   display: grid;
   gap: 8px;
@@ -2975,10 +2967,105 @@ a.btn {
   min-height: 0;
 }
 
-/* ------------------------------------------------- setup with The Far East */
-.nation-pick {
-  justify-content: flex-start;
+/* ------------------------------------------------------- start and lobby */
+.setup-start {
+  margin-top: 32px;
+}
+
+.setup-start .btn {
+  min-height: 54px;
+  font-size: 22px;
+}
+
+.setup-start .setup-note {
+  margin: 6px 2px 18px;
+}
+
+.setup-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: -10px;
+}
+
+.setup-head h1 {
+  font-size: 28px;
+  line-height: 1;
+}
+
+.setup-head + .setup-note {
+  margin: 8px 0 14px;
+}
+
+/* The nation list can run past the screen, so its button stays in reach. */
+.setup-cta.is-sticky {
+  position: sticky;
+  bottom: 0;
+  margin: 12px calc(-1 * var(--gutter)) -40px;
+  padding: 12px var(--gutter) max(env(safe-area-inset-bottom), 16px);
+  background: var(--ground);
+}
+
+.lobby .page-head h1 {
+  font-size: 28px;
+  line-height: 1;
+}
+
+.lobby-mine,
+.lobby-nation,
+.lobby-players li {
+  display: flex;
+  align-items: center;
   gap: 10px;
+}
+
+.lobby-mine .grow,
+.lobby-players .grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.lobby-players {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.lobby-players li {
+  min-height: 52px;
+  padding: 0 14px;
+  border-radius: var(--r-card);
+  background: var(--card);
+  box-shadow: var(--lift);
+}
+
+.lobby-players li:has(.icon-btn) {
+  padding-right: 4px;
+}
+
+.lobby-players li.is-mine {
+  box-shadow: var(--lift), inset 0 0 0 2px var(--ink);
+}
+
+.lobby-name {
+  overflow-wrap: anywhere;
+}
+
+.lobby-taken {
+  margin-top: 12px;
+}
+
+form > p.hint,
+.lobby-taken {
+  font-size: 14px;
+  color: var(--ink-2);
+}
+
+.shared-waiting {
+  margin: 10px 2px 0;
+  font-size: 14px;
 }
 
 .calamity-limit {

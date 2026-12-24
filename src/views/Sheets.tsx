@@ -9,6 +9,7 @@ import { Icon } from '../components/Icon';
 import { Sheet } from '../components/Sheet';
 import { buildingPoints } from '../engine/selectors';
 import { advanceColors, colorNames, CreditPills, GREY_FIELD, NationList, nationStyle, RulesText } from '../components/ui';
+import { useShared } from '../state/shared';
 import { useGame } from '../state/store';
 import { CitiesField, PopulationField } from './BoardFields';
 
@@ -443,6 +444,20 @@ function CreditChoice() {
 /** Choose your nation, listed in A.S.T. order, each on its token color. */
 export function NationSheet({ onClose, subtitle = 'In A.S.T. order' }: { onClose?: () => void; subtitle?: string }) {
   const { game, dispatch } = useGame();
+  const { seat, view } = useShared();
+  // Everyone at a shared table sees the nation this phone joined as, so it can't change here.
+  const seated = seat && view?.code === seat.code && view.status === 'active' ? view.standings.find((r) => r.seat === seat.seat)?.nation : undefined;
+  if (seated)
+    return (
+      <Sheet title={`You are ${seated}`} subtitle={`Game ${seat!.code}`} onClose={onClose}>
+        <p>Nations can’t change once a shared game has started.</p>
+        <p className="muted">
+          {seat!.host
+            ? 'If yours is wrong, end this game and create another. Your Advances and credits stay on this phone.'
+            : 'If yours is wrong, ask the host to remove you on their Game tab, then join again with the code. Your Advances and credits stay on this phone.'}
+        </p>
+      </Sheet>
+    );
   return (
     <Sheet title="Choose nation" subtitle={subtitle} onClose={onClose}>
       <NationList

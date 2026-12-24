@@ -2,36 +2,44 @@ import { useState } from 'react';
 import type { BlockId } from '../data';
 import { BLOCKS, blockParts, combinationsFor, nationsByAst, nationsIn, playerCountsFor, seatGame, TOP_BLOCKS } from '../data';
 import { heritageOffer, startingCredits } from '../engine/game';
-import { NationList, NationSwatch, Segmented } from '../components/ui';
-import { Sheet } from '../components/Sheet';
+import { Icon } from '../components/Icon';
+import { NationList, Segmented } from '../components/ui';
 import { useStore } from '../state/store';
-import { CreateSheet, JoinSheet } from './SharedGameView';
-import type { SignInReturn } from '../shared/connect';
+import { CreateSheet, JoinSheet, Notice } from './SharedGameView';
+import type { JoinReturn, SignInReturn } from '../shared/connect';
 import { versionLabel } from '../version';
 
+/** Home, then the new game's options, then (for a game on this phone only) the nation. */
+type Step = 'home' | 'options' | 'nation';
+
+/**
+ * Before there is a game on this phone: start one, create a shared one, or join one. Shared games
+ * go on to their lobby (LobbyScreen), where nations are chosen.
+ */
 export function SetupScreen({
   joinCode,
   onJoinHandled,
   signIn,
+  joinSignIn,
   onSignInHandled,
-  onShared,
 }: {
   joinCode: string | null;
   onJoinHandled: () => void;
   signIn: SignInReturn | null;
+  joinSignIn: JoinReturn | null;
   onSignInHandled: () => void;
-  /** A shared game was created or joined: the game screen opens on its Game tab. */
-  onShared: () => void;
 }) {
   const { dispatch } = useStore();
-  const [joining, setJoining] = useState(!!joinCode && !signIn);
+  const draft = signIn?.draft.setup;
+  const [step, setStep] = useState<Step>(signIn ? 'options' : 'home');
+  const [shared, setShared] = useState(!!signIn);
+  const [joining, setJoining] = useState((!!joinCode || !!joinSignIn) && !signIn);
   const [creating, setCreating] = useState(!!signIn);
-  const [block, setBlock] = useState<BlockId | null>(null);
-  const [players, setPlayers] = useState<number | null>(null);
+  const [block, setBlock] = useState<BlockId | null>(draft?.block ?? null);
+  const [players, setPlayers] = useState<number | null>(draft?.playerCount ?? null);
   const [nation, setNation] = useState('');
-  const [choosing, setChoosing] = useState(false);
-  const [buildings, setBuildings] = useState(false);
-  const [heritage, setHeritage] = useState(false);
+  const [buildings, setBuildings] = useState(draft?.buildings ?? false);
+  const [heritage, setHeritage] = useState(draft?.heritage ?? false);
   const offerHeritage = block && players !== null && heritageOffer(block, players) === 'optional';
   const credits = players === null ? 0 : startingCredits(players);
   // The game picked from the list, and its boxes (The Far East's North and South) if it has any.
@@ -41,11 +49,10 @@ export function SetupScreen({
   const counts = top === 'mega' ? playerCountsFor('mega') : block ? BLOCKS[block].playerCounts : [];
   const combinations = top === 'mega' && players !== null ? combinationsFor(players) : [];
   // With The Far East and another block, your nation says which Advances you buy.
-  const needsNation = !!block && !!BLOCKS[block].sides && players !== null;
-  const nations = needsNation ? nationsByAst(nationsIn(block, players)) : [];
+  const twoSides = !!block && !!BLOCKS[block].sides;
+  const nations = block && players !== null ? nationsByAst(nationsIn(block, players)) : [];
   const picked = nations.find((n) => n.civ === nation);
   const seat = block && players !== null && picked ? seatGame(block, players, picked.civ) : block;
-  const ready = !!block && players !== null && (!needsNation || !!picked);
 
   // Each game has its own player counts, so a count from another game is cleared.
   const pickGame = (id: BlockId) => {
@@ -59,12 +66,86 @@ export function SetupScreen({
     if (!block || !open.includes(block)) setBlock(open[0]);
   };
 
+  const go = (to: Step) => {
+    setStep(to);
+    window.scrollTo(0, 0);
+  };
+  const begin = (withOthers: boolean) => {
+    setShared(withOthers);
+    go('options');
+  };
+
+  if (step === 'home')
+    return (
+      <main className="setup">
+        <header className="setup-hero">
+          <h1>Megatracker</h1>
+          <p>Your Civilization Advances, credits, trade and calamities for Mega Empires.</p>
+        </header>
+        <Notice />
+        <div className="setup-start">
+          <button type="button" className="btn btn-primary btn-block" onClick={() => begin(false)}>
+            Start a game
+          </button>
+          <p className="setup-note">Track your own nation on this phone.</p>
+          <button type="button" className="btn btn-block" onClick={() => begin(true)}>
+            Create a shared game
+          </button>
+          <p className="setup-note">Everyone joins with a code and sees the standings on their own phone.</p>
+          <button type="button" className="btn btn-block" onClick={() => setJoining(true)}>
+            Join a shared game
+          </button>
+          <p className="setup-note">With the code from the player who created it.</p>
+        </div>
+        {joining && (
+          <JoinSheet
+            initialCode={joinCode ?? ''}
+            signIn={joinSignIn}
+            onClose={() => {
+              setJoining(false);
+              onJoinHandled();
+              onSignInHandled();
+            }}
+          />
+        )}
+        <p className="credit-foot">
+          Based on the Mega Empires Calculator by{' '}
+          <a href="https://crawdad.neocities.org/MCA2/about.html" target="_blank" rel="noreferrer">
+            Matt Crawford
+          </a>
+          . Megatracker {versionLabel}.
+        </p>
+      </main>
+    );
+
+  if (step === 'nation' && block && players !== null)
+    return (
+      <main className="setup">
+        <SetupHead title="Choose your nation" onBack={() => go('options')} />
+        <p className="setup-note">
+          {twoSides
+            ? picked
+              ? `As ${picked.civ}, you buy ${BLOCKS[seat!].rules === 'fe' ? 'The Far East’s' : 'The West and The East’s'} Civilization Advances.`
+              : 'It decides which Civilization Advances you buy.'
+            : 'In A.S.T. order. You can change it later.'}
+        </p>
+        <NationList nations={nations} selected={picked?.id} onPick={(n) => setNation(n.civ)} label="Your nation" />
+        <div className="setup-cta is-sticky">
+          <button
+            type="button"
+            className="btn btn-primary btn-block"
+            disabled={!picked}
+            onClick={() => picked && dispatch({ type: 'start', block: seat!, playerCount: players, buildings, heritage: !!offerHeritage && heritage, civ: picked.id })}
+          >
+            {picked ? `Start as ${picked.civ}` : 'Start the game'}
+          </button>
+        </div>
+      </main>
+    );
+
   return (
     <main className="setup">
-      <header className="setup-hero">
-        <h1>Megatracker</h1>
-        <p>Your Civilization Advances, credits, trade and calamities for Mega Empires.</p>
-      </header>
+      <SetupHead title={shared ? 'Create a shared game' : 'Start a game'} onBack={() => go('home')} />
 
       <h2 id="block-heading">Which game are you playing?</h2>
       <div className="block-options" role="group" aria-labelledby="block-heading">
@@ -121,26 +202,6 @@ export function SetupScreen({
         </>
       )}
 
-      {needsNation && (
-        <>
-          <h2>Which nation are you?</h2>
-          <button type="button" className="btn btn-block nation-pick" onClick={() => setChoosing(true)}>
-            {picked ? (
-              <>
-                <NationSwatch nation={picked.civ} /> {picked.civ}
-              </>
-            ) : (
-              'Choose your nation'
-            )}
-          </button>
-          <p className="setup-note">
-            {picked
-              ? `You buy ${BLOCKS[seat!].rules === 'fe' ? 'The Far East’s' : 'The West and The East’s'} Civilization Advances.`
-              : 'It decides which Civilization Advances you buy.'}
-          </p>
-        </>
-      )}
-
       {offerHeritage && (
         <>
           <h2>Cultural Heritage?</h2>
@@ -172,67 +233,31 @@ export function SetupScreen({
       <p className="setup-note">Adds special buildings and their VP to the Cities tab. You can change this later in the menu.</p>
 
       <div className="setup-cta">
-        <button
-          type="button"
-          className="btn btn-primary btn-block"
-          disabled={!ready}
-          onClick={() => ready && dispatch({ type: 'start', block: seat!, playerCount: players, buildings, heritage: !!offerHeritage && heritage, civ: picked?.id })}
-        >
-          Start the game
+        <button type="button" className="btn btn-primary btn-block" disabled={!block || players === null} onClick={() => (shared ? setCreating(true) : go('nation'))}>
+          {shared ? 'Next: game details' : 'Next: your nation'}
         </button>
       </div>
-
-      <div className="setup-join">
-        <span className="muted">Playing with others using Megatracker?</span>
-        <button type="button" className="btn btn-block" onClick={() => setJoining(true)}>
-          Join a shared game
-        </button>
-        <button type="button" className="btn btn-block" disabled={!block || players === null} onClick={() => setCreating(true)}>
-          Create a shared game
-        </button>
-        {(!block || players === null) && <span className="muted">To create one, choose the game and player count above.</span>}
-      </div>
-      {joining && (
-        <JoinSheet
-          initialCode={joinCode ?? ''}
-          onJoined={onShared}
-          onClose={() => {
-            setJoining(false);
-            onJoinHandled();
-          }}
-        />
-      )}
-      {choosing && (
-        <Sheet title="Choose nation" subtitle="In A.S.T. order" onClose={() => setChoosing(false)}>
-          <NationList
-            nations={nations}
-            selected={picked?.id}
-            onPick={(n) => {
-              setNation(n.civ);
-              setChoosing(false);
-            }}
-          />
-        </Sheet>
-      )}
       {creating && (
         <CreateSheet
-          setup={block && players !== null ? { block, playerCount: players, buildings, heritage: !!offerHeritage && heritage, nation: picked?.civ } : null}
+          setup={block && players !== null ? { block, playerCount: players, buildings, heritage: !!offerHeritage && heritage } : null}
           signIn={signIn}
-          onCreated={onShared}
           onClose={() => {
             setCreating(false);
             onSignInHandled();
           }}
         />
       )}
-
-      <p className="credit-foot">
-        Based on the Mega Empires Calculator by{' '}
-        <a href="https://crawdad.neocities.org/MCA2/about.html" target="_blank" rel="noreferrer">
-          Matt Crawford
-        </a>
-        . Megatracker {versionLabel}.
-      </p>
     </main>
+  );
+}
+
+function SetupHead({ title, onBack }: { title: string; onBack: () => void }) {
+  return (
+    <header className="setup-head">
+      <button type="button" className="icon-btn" aria-label="Back" onClick={onBack}>
+        <Icon name="chevronLeft" />
+      </button>
+      <h1>{title}</h1>
+    </header>
   );
 }

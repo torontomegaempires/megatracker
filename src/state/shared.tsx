@@ -1,13 +1,14 @@
 import type { CreateGameRequest, LiveGame } from '@torontomegaempires/megagames-client';
 import { isNewerView, LiveApiError, normalizeCode } from '@torontomegaempires/megagames-client';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { BLOCKS, seatGame } from '../data';
+import { BLOCKS, nationByName, sameGame, seatGame } from '../data';
 import type { SeatSnapshot } from '../engine/standings';
 import { astMove, checkpointScore, snapshotOf, tableSeats } from '../engine/standings';
 import { turnStep } from '../engine/sequence';
+import type { GameState } from '../engine/game';
 import { newGame } from '../engine/game';
-import type { CreateDraft, GroupPass, SignInReturn } from '../shared/connect';
-import { readSignInReturn } from '../shared/connect';
+import type { CreateDraft, GroupPass, JoinReturn, PlayerPass, SignInReturn } from '../shared/connect';
+import { readJoinReturn, readSignInReturn } from '../shared/connect';
 import { localDate } from '../shared/gameNames';
 import { connectLive } from '../shared/live';
 import type { SeatSetup, TableView } from '../shared/megagames';
@@ -30,6 +31,13 @@ const POLL_INTERVAL = 8_000;
 /** This phone's seat in a shared game. The tokens are what let it save the seat (and, for the host, end the game). */
 export interface Seat extends OutboxSeat, SeatSetup {
   host: boolean;
+  /**
+   * In the lobby, or choosing a nation in a game already under way. The game itself starts on this
+   * phone, and its saves begin, once the game has started and the seat has a nation.
+   */
+  entering?: boolean;
+  /** The optional modules to start the game with, from the host's choices. */
+  modules?: { buildings: boolean; heritage: boolean };
 }
 
 /** `waiting`: changes are queued on this phone until the connection is back. */
@@ -49,14 +57,21 @@ interface Shared {
   notice: string | null;
   clearNotice: () => void;
   /**
-   * Creates a game with this phone as the host. With a pass from signing in to Mega Games it is
-   * recorded in that group. With `draft.setup` (from the setup screen) the caller starts that game
-   * on this phone once this resolves.
+   * Opens a game's lobby with this phone as the host. With a pass from signing in to Mega Games it
+   * is recorded in that group. Without `draft.setup` it shares the game this phone is tracking,
+   * whose nation and progress are kept.
    */
   create: (draft: CreateDraft, pass: GroupPass | null) => Promise<void>;
   /** Looks up a game to join by its code. */
   find: (code: string) => Promise<TableView>;
-  join: (found: TableView, name: string, nation: string, snapshot: SeatSnapshot, progress?: SeatProgress) => Promise<TableView>;
+  /** Joins without a nation, which is chosen next. A player pass ties the seat to their account. */
+  join: (found: TableView, name: string, pass: PlayerPass | null) => Promise<void>;
+  /** Chooses this phone's nation, or changes it while the game is in its lobby. */
+  choose: (nation: string) => Promise<void>;
+  /** The host starts the game for everyone in the lobby. */
+  startTable: () => Promise<void>;
+  /** The host cancels a game that is still in its lobby. */
+  cancel: () => Promise<void>;
   /** Leaves the game on the server (players) and forgets it on this phone. */
   leave: () => Promise<void>;
   /** Forgets the game on this phone only. */
@@ -107,10 +122,10 @@ export function takeJoinCode(): string | null {
 /** The query parameter the mock's pretend sign-in returns with, so the page reloads as it does coming back from Mega Games. */
 export const MOCK_SIGNIN_PARAM = 'mocksignin';
 
-/** Mega Games' answer after the host signed in to record a game (in the address's fragment), removed from the address. */
-export function takeSignInReturn(): SignInReturn | null {
-  if (!location.hash.includes('mg_state=')) return null;
-  const answer = readSignInReturn(location.hash, storage());
+/** Mega Games' answer after signing in to record a game, or to join one (in the address's fragment), removed from the address. */
+export function takeSignInReturn(): { create: SignInReturn | null; join: JoinReturn | null } {
+  if (!location.hash.includes('mg_state=')) return { create: null, join: null };
+  const answer = { create: readSignInReturn(location.hash, storage()), join: readJoinReturn(location.hash, storage()) };
   const url = new URL(location.href);
   url.hash = '';
   url.searchParams.delete(MOCK_SIGNIN_PARAM);
@@ -125,11 +140,25 @@ export function savedPlayerName(): string {
 /** Mega Games turned down the pass from signing in: it expired, or was already used. Sign in again. */
 export class PassRefused extends Error {}
 
+/**
+ * Whether the game this phone tracks carries on as `nation` at this table: the same game, and in
+ * one with two sets of Advances, the same side. Otherwise joining starts a new game.
+ */
+export function carriesOn(game: GameState | null, table: Pick<TableView, 'block' | 'playerCount'>, nation: string): boolean {
+  return !!game && sameGame(seatGame(table.block, table.playerCount, nation), game.block);
+}
+
 /** A message for a failed call that a player can act on. */
 export function errorText(e: unknown): string {
   if (e instanceof LiveApiError && e.status === 0) return 'Can’t reach Mega Games. Check your connection and try again.';
   if (e instanceof LiveApiError && e.status === 429) return 'Mega Games is busy. Try again in a moment.';
   return e instanceof Error ? e.message : 'Something went wrong. Try again.';
+}
+
+/** What a seat sends Mega Games for the game it tracks. */
+function seatBody(setup: SeatSetup, from: GameState) {
+  const snap = snapshotOf(from);
+  return seatUpdate(setup, snap, totalWith(null, 0, setup, snap), progressOf(from));
 }
 
 const SharedContext = createContext<Shared | null>(null);
@@ -170,11 +199,23 @@ export function SharedProvider({ children }: { children: ReactNode }) {
     [outbox, latest],
   );
 
+  /** Changes this phone's seat in the same game, keeping what it has seen of the table. */
+  const patchSeat = useCallback((change: Partial<Seat>) => {
+    if (!seatRef.current) return;
+    const s = { ...seatRef.current, ...change };
+    setSeatState(s);
+    seatRef.current = s;
+    write(SEAT_KEY, s);
+  }, []);
+
   /** The seat is gone on the server (removed, or the game no longer exists). */
+  // The game this phone is leaving or cancelling: the live update saying so can arrive before the answer.
+  const goingFrom = useRef<string | null>(null);
   const lost = useCallback(
     (message: string) => {
+      const own = goingFrom.current === seatRef.current?.code;
       setSeat(null);
-      setNotice(message);
+      if (!own) setNotice(message);
     },
     [setSeat],
   );
@@ -183,8 +224,12 @@ export function SharedProvider({ children }: { children: ReactNode }) {
     (g: LiveGame) => {
       const s = seatRef.current;
       if (!s || g.code !== s.code || !isNewerView(latest.current, g)) return;
-      if (!g.seats.some((x) => x.seat === s.seat)) {
-        lost(`You’re no longer in game ${s.code}: the host removed your nation.`);
+      if (s.entering && g.status !== 'live') {
+        lost(`Game ${s.code} has ended.`);
+        return;
+      }
+      if (![...g.seats, ...(g.waiting ?? [])].some((x) => x.seat === s.seat)) {
+        lost(`You’re no longer in game ${s.code}: the host removed you.`);
         return;
       }
       latest.current = g;
@@ -237,7 +282,7 @@ export function SharedProvider({ children }: { children: ReactNode }) {
           setStatus('synced');
           break;
         case 'lost':
-          lost(out.status === 404 ? `Game ${s.code} no longer exists.` : `You’re no longer in game ${s.code}: the host removed your nation.`);
+          lost(out.status === 404 ? `Game ${s.code} no longer exists.` : `You’re no longer in game ${s.code}: the host removed you.`);
           return;
       }
       counts(s);
@@ -247,14 +292,14 @@ export function SharedProvider({ children }: { children: ReactNode }) {
 
   const flush = useCallback(async () => {
     const s = seatRef.current;
-    if (!s || outbox.pending(s) === 0) return;
+    if (!s || s.entering || outbox.pending(s) === 0) return;
     setStatus('sending');
     handle(s, await outbox.flush(s));
   }, [outbox, handle]);
 
-  // Starting a new game on this phone leaves the shared one behind.
+  // Starting a new game on this phone leaves the shared one behind. In the lobby there may be no game yet.
   useEffect(() => {
-    if (!game && seat) setSeat(null);
+    if (!game && seat && !seat.entering) setSeat(null);
   }, [game, seat, setSeat]);
 
   const snapshot = game ? JSON.stringify(snapshotOf(game)) : null;
@@ -263,16 +308,33 @@ export function SharedProvider({ children }: { children: ReactNode }) {
   // While the game is on, this phone's own row shows what it holds now, even before the server has it.
   const view = useMemo(() => {
     if (!shown) return null;
-    const mine = seat && snapshot && shown.status === 'live' ? { seat: seat.seat, snapshot: JSON.parse(snapshot) as SeatSnapshot, turn } : undefined;
+    const mine = seat && !seat.entering && snapshot && shown.status === 'live' ? { seat: seat.seat, snapshot: JSON.parse(snapshot) as SeatSnapshot, turn } : undefined;
     return toTableView(shown, mine);
   }, [shown, seat, snapshot, turn]);
   const ended = view?.status === 'ended';
+
+  // Out of the lobby: the game has started and this phone has its nation, so start (or carry on
+  // with) that game here. This phone's saves begin then.
+  useEffect(() => {
+    if (!seat?.entering || !view || view.code !== seat.code || view.lobby || view.status !== 'active') return;
+    const nation = view.standings.find((r) => r.seat === seat.seat)?.nation;
+    if (!nation) return;
+    const { playerCount, astMode } = view;
+    const block = seatGame(view.block, playerCount, nation);
+    const civ = nationByName(nation)?.id;
+    const carried = carriesOn(game, view, nation);
+    if (carried) dispatch({ type: 'setBuildings', buildings: { civ } });
+    else dispatch({ type: 'start', block, playerCount, buildings: seat.modules?.buildings, heritage: seat.modules?.heritage, civ });
+    dispatch({ type: 'setView', view: { ast: astMode } });
+    patchSeat({ entering: false, block: carried && game ? game.block : block, playerCount, astMode });
+    outbox.start(seat, null);
+  }, [seat, view, game, dispatch, patchSeat, outbox]);
 
   // The table's turn: start the next one once every seat has ended this one (or the host moved
   // the table on), and catch up with the table after joining late. `turn` on the action keeps a
   // repeated run from moving on twice.
   const step = useMemo(() => {
-    if (!game || !seat || !view || view.code !== seat.code || view.status !== 'active') return null;
+    if (!game || !seat || seat.entering || !view || view.code !== seat.code || view.status !== 'active') return null;
     return turnStep(view.standings, seat.seat, game.turn, game.ended?.turn === game.turn);
   }, [game, seat, view]);
   useEffect(() => {
@@ -297,7 +359,7 @@ export function SharedProvider({ children }: { children: ReactNode }) {
   // new view (another player reaching the Late Iron Age changes the solo bonus). The save is
   // stored before it is sent, so it survives a reload; it goes out shortly after.
   useEffect(() => {
-    if (!seat || !snapshot || !progress || ended) return;
+    if (!seat || seat.entering || !snapshot || !progress || ended) return;
     const snap = JSON.parse(snapshot) as SeatSnapshot;
     const body = seatUpdate(seat, snap, totalWith(latest.current, seat.seat, seat, snap), JSON.parse(progress) as SeatProgress);
     if (!outbox.saveSeat(seat, body)) return;
@@ -323,17 +385,15 @@ export function SharedProvider({ children }: { children: ReactNode }) {
       const from = draft.setup ?? game;
       if (!from) return;
       const playerCount = draft.playerCount ?? from.playerCount;
-      // In a game with two sets of Advances, the nation picked says which this seat holds.
-      const block = draft.setup ? seatGame(draft.setup.block, playerCount, draft.nation) : from.block;
-      const setup: SeatSetup = { block, astMode: draft.astMode, playerCount };
-      const from_ = draft.setup ? newGame(block, playerCount) : game!;
-      const snap = snapshotOf(from_);
-      const body = seatUpdate(setup, snap, totalWith(null, 0, setup, snap), progressOf(from_));
+      const setup: SeatSetup = { block: from.block, astMode: draft.astMode, playerCount };
+      // A game this phone already tracks as a nation keeps it, with its progress; otherwise the host chooses in the lobby.
+      const body = !draft.setup && draft.nation ? seatBody(setup, game!) : null;
       const request: CreateGameRequest = {
         edition: EDITION[setup.block],
         ...(BLOCKS[setup.block].combination && { combination: BLOCKS[setup.block].combination }),
         playerCount: seatCap(setup.block, setup.playerCount),
-        seat: { name: draft.playerName, nation: draft.nation, ...body },
+        lobby: true,
+        seat: { name: draft.playerName, ...(body && { nation: draft.nation, ...body }) },
         name: draft.gameName,
         playedOn: localDate(),
         isPublic: draft.isPublic,
@@ -349,13 +409,13 @@ export function SharedProvider({ children }: { children: ReactNode }) {
       }
       if (made.seat === undefined || !made.seatToken) throw new Error('Mega Games made the game without your seat. Try again.');
       write(NAME_KEY, draft.playerName);
-      const s: Seat = { code: made.game.code, seat: made.seat, token: made.seatToken, creatorToken: made.creatorToken, host: true, ...setup };
+      const s: Seat = { code: made.game.code, seat: made.seat, token: made.seatToken, creatorToken: made.creatorToken, host: true, ...setup, entering: true };
+      if (draft.setup) s.modules = { buildings: draft.setup.buildings, heritage: draft.setup.heritage };
       setSeat(s);
-      outbox.start(s, body);
       show(made.game);
       if (pass && !made.game.inGroup) setNotice(`Mega Games made game ${made.game.code} without recording it in ${pass.group.name}.`);
     },
-    [game, setSeat, show, outbox],
+    [game, setSeat, show],
   );
 
   const find = useCallback(async (code: string) => {
@@ -366,28 +426,72 @@ export function SharedProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const join = useCallback(
-    async (found: TableView, name: string, nation: string, snap: SeatSnapshot, progress?: SeatProgress) => {
-      const setup: SeatSetup = { block: seatGame(found.block, found.playerCount, nation), astMode: found.astMode, playerCount: found.playerCount };
-      const body = seatUpdate(setup, snap, totalWith(null, 0, setup, snap), progress);
-      const joined = await client.joinGame(found.code, { name, nation, ...body });
+    async (found: TableView, name: string, pass: PlayerPass | null) => {
+      let joined;
+      try {
+        joined = await client.joinGame(found.code, { name, ...(pass && { playerPass: pass.pass }) });
+      } catch (e) {
+        if (pass && e instanceof LiveApiError && (e.status === 401 || e.status === 403))
+          throw new PassRefused('Your Mega Games sign-in has expired or was already used. Sign in again, or join with just your name.');
+        throw e;
+      }
       write(NAME_KEY, name);
-      const s: Seat = { code: joined.game.code, seat: joined.seat, token: joined.token, host: false, ...setup };
-      setSeat(s);
-      outbox.start(s, body);
+      setSeat({ code: joined.game.code, seat: joined.seat, token: joined.token, host: false, block: found.block, astMode: found.astMode, playerCount: found.playerCount, entering: true });
       show(joined.game);
-      return toTableView(joined.game) ?? found;
     },
-    [setSeat, show, outbox],
+    [setSeat, show],
   );
+
+  const choose = useCallback(
+    async (nation: string) => {
+      const s = seatRef.current;
+      const table = latest.current && toTableView(latest.current);
+      if (!s?.entering || !table) return;
+      // The host's own choices stand; everyone else follows the table's.
+      const { playerCount, astMode } = s.host ? s : table;
+      const block = seatGame(s.host ? s.block : table.block, playerCount, nation);
+      const carried = carriesOn(game, { block, playerCount }, nation);
+      const setup: SeatSetup = { block: carried && game ? game.block : block, playerCount, astMode };
+      const g = await client.chooseNation(s.code, s.seat, s.token, {
+        nation,
+        ...seatBody(setup, carried && game ? game : newGame(block, playerCount, s.modules?.buildings, s.modules?.heritage)),
+      });
+      show(g);
+    },
+    [game, show, latest],
+  );
+
+  const startTable = useCallback(async () => {
+    const s = seatRef.current;
+    if (s?.creatorToken) show(await client.startGame(s.code, s.creatorToken));
+  }, [show]);
+
+  const cancel = useCallback(async () => {
+    const s = seatRef.current;
+    if (!s?.creatorToken) return;
+    goingFrom.current = s.code;
+    try {
+      await client.abandonGame(s.code, s.creatorToken);
+    } catch (e) {
+      // Already gone: an earlier try worked.
+      if (!(e instanceof LiveApiError && e.status === 404)) throw e;
+    } finally {
+      goingFrom.current = null;
+    }
+    setSeat(null);
+  }, [setSeat]);
 
   const leave = useCallback(async () => {
     if (!seat) return;
     if (!seat.host && !ended) {
+      goingFrom.current = seat.code;
       try {
         await client.removeSeat(seat.code, seat.seat, seat.token);
       } catch (e) {
         // Already gone (an earlier try worked, or the host removed the seat): nothing to undo.
         if (!(e instanceof LiveApiError && (e.status === 404 || e.status === 403))) throw e;
+      } finally {
+        goingFrom.current = null;
       }
     }
     setSeat(null);
@@ -445,8 +549,8 @@ export function SharedProvider({ children }: { children: ReactNode }) {
   const sendNow = useCallback(() => void flush(), [flush]);
 
   const value = useMemo(
-    () => ({ seat, view, status, pending, finishing, live, notice, clearNotice, create, find, join, leave, forget, end, remove, refresh, sendNow }),
-    [seat, view, status, pending, finishing, live, notice, clearNotice, create, find, join, leave, forget, end, remove, refresh, sendNow],
+    () => ({ seat, view, status, pending, finishing, live, notice, clearNotice, create, find, join, choose, startTable, cancel, leave, forget, end, remove, refresh, sendNow }),
+    [seat, view, status, pending, finishing, live, notice, clearNotice, create, find, join, choose, startTable, cancel, leave, forget, end, remove, refresh, sendNow],
   );
   return <SharedContext.Provider value={value}>{children}</SharedContext.Provider>;
 }

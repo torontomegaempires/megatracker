@@ -250,8 +250,20 @@ export interface TableView {
   playerCount: number;
   astMode: SharedAstMode;
   status: GameStatus;
+  /** Players are gathering and choosing nations: the host hasn't started the game. */
+  lobby: boolean;
+  /** The host still has to choose a nation before anyone knows which of the game's boxes is played. */
+  boxUnknown: boolean;
   asOf: string;
   standings: StandingView[];
+  /** Who has joined without choosing a nation yet, before or after the start. */
+  waiting: WaitingView[];
+}
+
+export interface WaitingView {
+  seat: number;
+  name: string;
+  host: boolean;
 }
 
 /** The snapshot a seat shows: its own state when a Megatracker phone saved it, or what Mega Games holds. */
@@ -272,7 +284,11 @@ function snapshotOfSeat(table: BlockId, playerCount: number, seat: LiveGame['sea
 export function toTableView(game: LiveGame, replace?: { seat: number; snapshot: SeatSnapshot; turn?: number }): TableView | null {
   const edition = blockOfEdition(game.edition.slug, game.combination?.slug);
   if (!edition) return null;
-  const hostState = seatStateOf(game.seats.find((s) => s.host)?.state);
+  const hostSeat = game.seats.find((s) => s.host);
+  const hostState = seatStateOf(hostSeat?.state);
+  // The Far East with 3 to 5 players is one of its boxes, and only the host's seat says which.
+  const smallest = BLOCKS[edition].playerCounts[0].value;
+  const boxUnknown = edition === 'fareast' && !hostSeat && game.playerCount !== null && game.playerCount < smallest;
   // The host's box of the edition's game (North or South of The Far East), if it says.
   const box = hostState?.block;
   const block = typeof box === 'string' && box in BLOCKS && BLOCKS[box].partOf === edition && !BLOCKS[box].combination ? box : edition;
@@ -280,7 +296,9 @@ export function toTableView(game: LiveGame, replace?: { seat: number; snapshot: 
   const playerCount =
     typeof hostState?.playerCount === 'number' && playerCountOf(block, hostState.playerCount) === hostState.playerCount
       ? hostState.playerCount
-      : playerCountOf(block, game.playerCount);
+      : boxUnknown
+        ? game.playerCount!
+        : playerCountOf(block, game.playerCount);
   const bySeat = new Map(game.seats.map((s) => [String(s.seat), s]));
   const snapshots = new Map(game.seats.map((s) => [String(s.seat), replace?.seat === s.seat ? replace.snapshot : snapshotOfSeat(block, playerCount, s)]));
   const rows = standings(
@@ -300,6 +318,10 @@ export function toTableView(game: LiveGame, replace?: { seat: number; snapshot: 
     playerCount,
     astMode,
     status: game.status === 'live' ? 'active' : 'ended',
+    // A Mega Games from before lobbies sends neither.
+    lobby: game.lobby === true,
+    boxUnknown,
+    waiting: (game.waiting ?? []).map(({ seat, name, host }) => ({ seat, name, host })),
     asOf: game.asOf,
     standings: rows.map((r) => {
       const s = bySeat.get(r.id)!;
