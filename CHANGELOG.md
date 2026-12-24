@@ -16,6 +16,8 @@ The live version shows in the app (Menu, and About) and at `/version.json` on th
 - Games with The Far East and another block use The Silk Road's trade cards, special buildings, hand limit and Late Iron Age bonus, and Advances that work differently there say so. In Mega Empires, the Calamities tab says how many calamities you may keep.
 - Shared games of Mega Empires now send your Civilization Advances to Mega Games.
 
+## [0.18.0] - 2026-12-23
+
 ### Changed
 - Shared games now send Mega Games the colours you chose for free credits, and the credit tokens The Four Arts gives up and Mechanical Clock and Esoteric Doctrine gain or exchange, so its credit figures match yours.
 
