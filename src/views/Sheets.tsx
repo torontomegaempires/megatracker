@@ -1,17 +1,18 @@
 import { useState } from 'react';
-import type { Calamity, Credits } from '../data';
-import { buildingById, buildingCost, buildingsIn, COLOR_NAMES, COLORS, ERAS, nationsByAst, nationsOnSide, rulesFor, SPECIAL_BUILDING_VP } from '../data';
+import type { Calamity, Credits, SpecialBuilding } from '../data';
+import { BLOCKS, buildingById, buildingCost, buildingsIn, COLOR_NAMES, COLORS, ERAS, nationByName, nationsByAst, nationsIn, nationsOnSide, rulesFor, seatGame, SPECIAL_BUILDING_VP } from '../data';
 import { choiceCanTap, choicePrompt, choiceReady, choiceTap } from '../engine/credits';
-import { isBarred, zeroCredits } from '../engine/game';
+import { isBarred, losesAdvances, zeroCredits } from '../engine/game';
 import { calamityDescription, chainDiscount, combinedNote, cost, creditFor, potentialCities } from '../engine/selectors';
 import { calamityEffect, resolveOrder } from '../engine/calamities';
 import { Icon } from '../components/Icon';
 import { Sheet } from '../components/Sheet';
 import { buildingPoints } from '../engine/selectors';
 import { advanceColors, colorNames, CreditPills, GREY_FIELD, NationList, nationStyle, RulesText } from '../components/ui';
-import { useShared } from '../state/shared';
+import { nationChoices } from '../shared/lobby';
+import { errorText, useShared } from '../state/shared';
 import { useGame } from '../state/store';
-import { CitiesField, PopulationField } from './BoardFields';
+import { CitiesField, PopulationField, usePlayerNation } from './BoardFields';
 
 // --------------------------------------------------------------- advance
 
@@ -442,32 +443,83 @@ function CreditChoice() {
 // ---------------------------------------------------------------- nation
 
 /** Choose your nation, listed in A.S.T. order, each on its token color. */
-export function NationSheet({ onClose, subtitle = 'In A.S.T. order' }: { onClose?: () => void; subtitle?: string }) {
+/**
+ * Choosing your nation, at any time until your turn 1 ends. In a shared game the choice goes to the
+ * table: nations others have are left out, and a phone without one can choose whatever the turn.
+ * `onPicked` runs once a nation is chosen; without it the sheet closes.
+ */
+export function NationSheet({ onClose, onPicked = onClose, subtitle = 'In A.S.T. order' }: { onClose?: () => void; onPicked?: () => void; subtitle?: string }) {
   const { game, dispatch } = useGame();
-  const { seat, view } = useShared();
-  // Everyone at a shared table sees the nation this phone joined as, so it can't change here.
-  const seated = seat && view?.code === seat.code && view.status === 'active' ? view.standings.find((r) => r.seat === seat.seat)?.nation : undefined;
-  if (seated)
+  const { seat, view, choose } = useShared();
+  const nation = usePlayerNation();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const table = seat && view?.code === seat.code && view.status === 'active' ? view : null;
+  const endedHere = game.ended?.turn === game.turn;
+
+  if (table && nation && (game.turn > 1 || endedHere))
     return (
-      <Sheet title={`You are ${seated}`} subtitle={`Game ${seat!.code}`} onClose={onClose}>
-        <p>Nations can’t change once a shared game has started.</p>
-        <p className="muted">
-          {seat!.host
-            ? 'If yours is wrong, end this game and create another. Your Advances and credits stay on this phone.'
-            : 'If yours is wrong, ask the host to remove you on their Game tab, then join again with the code. Your Advances and credits stay on this phone.'}
-        </p>
+      <Sheet title={`You are ${nation}`} subtitle={`Game ${table.code}`} onClose={onClose}>
+        {game.turn === 1 ? (
+          <p>You’ve ended turn 1. To change your nation, undo that on the Game tab while the table is still waiting.</p>
+        ) : (
+          <>
+            <p>In a shared game, nations can’t change after turn 1.</p>
+            <p className="muted">
+              {seat!.host
+                ? 'If yours is wrong, end this game and create another. Your Advances and credits stay on this phone.'
+                : 'If yours is wrong, ask the host to remove you on their Game tab, then join again with the code. Your Advances and credits stay on this phone.'}
+            </p>
+          </>
+        )}
       </Sheet>
     );
+
+  // Alone, a nation that keeps your cards can be put right at any time; swapping cards is for turn 1.
+  const nations = table
+    ? nationChoices(table, seat!, false)
+    : nationsByAst(nation && game.turn > 1 ? nationsOnSide(game.block, game.playerCount) : nationsIn(game.block, game.playerCount));
+  const others = table ? table.standings.filter((r) => r.seat !== seat!.seat) : [];
+
+  const pick = async (n: SpecialBuilding) => {
+    if (busy) return;
+    if (n.civ !== nation && losesAdvances(game, n.id)) {
+      const cards = BLOCKS[seatGame(game.block, game.playerCount, n.civ)].rules === 'fe' ? 'The Far East’s' : 'The West and The East’s';
+      if (!window.confirm(`${n.civ} buys ${cards} Civilization Advances. The Advances and credits you’ve recorded are cleared; your board, treasury and trade cards stay. Continue?`)) return;
+    }
+    if (!table) {
+      dispatch({ type: 'setNation', civ: n.id });
+      onPicked?.();
+      return;
+    }
+    if (n.civ === nation) {
+      onPicked?.();
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await choose(n.civ);
+      onPicked?.();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <Sheet title="Choose nation" subtitle={subtitle} onClose={onClose}>
-      <NationList
-        nations={nationsByAst(nationsOnSide(game.block, game.playerCount))}
-        selected={game.buildings.civ || undefined}
-        onPick={(n) => {
-          dispatch({ type: 'setBuildings', buildings: { civ: n.id } });
-          onClose?.();
-        }}
-      />
+      {BLOCKS[game.block].sides && <p className="hint nation-note">Your nation decides which Civilization Advances you buy.</p>}
+      {error && (
+        <p className="shared-error" role="alert">
+          {error}
+        </p>
+      )}
+      <div aria-busy={busy}>
+        <NationList nations={nations} selected={nation ? nationByName(nation)?.id : undefined} onPick={(n) => void pick(n)} label={table ? 'Nations still free' : 'Nation'} />
+      </div>
+      {others.length > 0 && <p className="hint lobby-taken">Taken: {others.map((r) => `${r.nation} (${r.name})`).join(', ')}</p>}
     </Sheet>
   );
 }

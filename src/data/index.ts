@@ -295,6 +295,11 @@ export function sameGame(a: BlockId, b: BlockId): boolean {
   return a === b || BLOCKS[a].partOf === b || BLOCKS[b].partOf === a;
 }
 
+/** Whether two games can be at one table: the same game, or the two sides of one. */
+export function sameTable(a: BlockId, b: BlockId): boolean {
+  return sameGame(BLOCKS[a].sides?.we ?? a, BLOCKS[b].sides?.we ?? b);
+}
+
 /** The Far East box's nations that also join The East, and The West and The East together, from The Silk Road. */
 const HIMALAYA = ['zhangzhung', 'tibet'].map((id) => buildingById(id)!);
 

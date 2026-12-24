@@ -1,5 +1,5 @@
 import type { BlockId, Credits, Era, ExtraCredit } from '../data';
-import { BLOCKS, buildingIn, COLORS, ERAS, playerCountRange, rulesFor } from '../data';
+import { BLOCKS, buildingById, buildingIn, COLORS, ERAS, playerCountRange, rulesFor, seatGame } from '../data';
 import { buildingsOn, CITY_LIMIT, cityCost, citySupport, freePickMatches, tokenCount } from './selectors';
 import { reviewSpend, suggestSpend, type Spend } from './spend';
 
@@ -473,6 +473,34 @@ function startingHeritage(block: BlockId, playerCount: number, chosen: boolean):
   return { enabled: has, has, use: false };
 }
 
+/**
+ * The same game with the other side's cards, for a nation that buys them. The Advances and calamities
+ * are different ones, so those held, planned or drawn go, and credits are back to the starting ones.
+ * The board, treasury, trade cards, buildings and turn are the same on both sides and stay.
+ */
+function switchCards(state: GameState, block: BlockId): GameState {
+  const c = startingCredits(state.playerCount);
+  return {
+    ...state,
+    block,
+    owned: [],
+    credits: { blue: c, green: c, orange: c, red: c, yellow: c },
+    creditPicks: {},
+    considering: [],
+    goal: [],
+    freePick: null,
+    queue: state.queue.filter((q) => q.kind === 'building'),
+    calamities: loadCalamities(state.calamities, block),
+  };
+}
+
+/** Whether playing as this nation swaps the cards and so drops Advances held or planned. */
+export function losesAdvances(state: GameState, civ: string): boolean {
+  const nation = buildingById(civ);
+  if (!nation || seatGame(state.block, state.playerCount, nation.civ) === state.block) return false;
+  return state.owned.length + state.considering.length + state.goal.length > 0;
+}
+
 export function newGame(block: BlockId, playerCount: number, buildings = false, heritage = false): GameState {
   const c = startingCredits(playerCount);
   return {
@@ -533,6 +561,11 @@ export type Action =
   | { type: 'activateSpecial'; activation: 'gain10' | '10for10' | 'oneVPAdvance'; source: string }
   | { type: 'setBoard'; board: Partial<GameState['board']> }
   | { type: 'setBuildings'; buildings: Partial<Pick<BuildingsState, 'enabled' | 'civ' | 'era'>> }
+  /**
+   * Plays as this nation, by building id. In a game with two sets of Advances, a nation of the other
+   * side also swaps the cards (`switchCards`).
+   */
+  | { type: 'setNation'; civ: string }
   | { type: 'toggleSpecialBuilding' }
   | { type: 'toggleBuildingGoal' }
   | { type: 'chooseBuilding'; id: string }
@@ -975,6 +1008,13 @@ function apply(state: GameState, action: Action): GameState {
       // Nothing is planned while the expansion is off.
       if (!buildings.enabled) Object.assign(buildings, { considering: false, sacrificing: [] });
       return { ...state, buildings };
+    }
+    case 'setNation': {
+      const nation = buildingIn(state.block, action.civ, state.playerCount);
+      if (!nation) return state;
+      const next = { ...state, buildings: { ...state.buildings, civ: nation.id } };
+      const side = seatGame(state.block, state.playerCount, nation.civ);
+      return side === state.block ? next : switchCards(next, side);
     }
     case 'toggleSpecialBuilding': {
       const b = state.buildings;

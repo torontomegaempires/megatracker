@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BLOCKS, blockParts, buildingsIn, nationsByAst, commoditiesFor, commodityById, contrastRatio, nationByName, nationsIn, RULES, rulesFor, sameGame, SPECIAL_BUILDINGS, TOP_BLOCKS } from '../data';
 import { choiceReady, choiceTap } from './credits';
 import type { GameState } from './game';
-import { heritageOffer, loadBuildings, loadFunding, loadHeritage, loadGoal, loadView, newGame, playerCountLabel, reducer, zeroCredits } from './game';
+import { heritageOffer, loadBuildings, loadFunding, loadHeritage, loadGoal, loadView, newGame, playerCountLabel, reducer, zeroCredits, losesAdvances } from './game';
 import { handLimit, reviewSpend, suggestSpend } from './spend';
 import { astStatus, bestSubstitution, buildingPoints, cost, costSummary, funds, fundsBreakdown, goalProgress, mapFromStock, potentialCities, tokenCount, specialAbilities, tradeCardCost, victoryPoints, visibleAdvances, worsenedCalamities } from './selectors';
 
@@ -776,5 +776,29 @@ describe('calamities', () => {
     expect(worsenedCalamities(withAgriculture).has('Famine')).toBe(true);
     expect(worsenedCalamities({ ...g, owned: ['Agriculture', 'Pottery'] }).has('Famine')).toBe(false);
     expect(worsenedCalamities({ ...g, owned: ['Calendar'] }).has('Famine')).toBe(false);
+  });
+});
+
+describe('choosing a nation during the game', () => {
+  it('only names it when it buys the same cards', () => {
+    const g = { ...newGame('silk', 12), owned: ['Mysticism'], goal: ['Pottery'] };
+    expect(losesAdvances(g, 'maurya')).toBe(false);
+    expect(reducer(g, { type: 'setNation', civ: 'maurya' })).toEqual({ ...g, buildings: { ...g.buildings, civ: 'maurya' } });
+    const west = newGame('west', 5);
+    expect(reducer(west, { type: 'setNation', civ: 'ming' })).toBe(west);
+  });
+
+  it('switches the cards for a nation of the other side, and keeps the board', () => {
+    let g = newGame('silk', 12, true);
+    g = reducer(g, { type: 'setBoard', board: { cities: 2, tokens: 9 } });
+    g = reducer(g, { type: 'setTreasury', treasury: 4 });
+    g = { ...g, owned: ['Mysticism'], credits: { ...g.credits, blue: 25 }, creditPicks: { Mysticism: g.credits }, considering: ['Pottery'], goal: ['Pottery'], calamities: ['Famine'] };
+    expect(losesAdvances(g, 'ming')).toBe(true);
+    const fe = reducer(g, { type: 'setNation', civ: 'ming' });
+    expect(fe).toMatchObject({ block: 'silkfe', turn: 1, owned: [], considering: [], goal: [], creditPicks: {}, board: g.board, buildings: { civ: 'ming', enabled: true } });
+    expect(fe.funding).toEqual(g.funding);
+    expect(fe.credits).toEqual(newGame('silkfe', 12).credits);
+    expect(losesAdvances(fe, 'maurya')).toBe(false);
+    expect(reducer(fe, { type: 'setNation', civ: 'maurya' }).block).toBe('silk');
   });
 });

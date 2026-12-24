@@ -1,20 +1,20 @@
 import { useState } from 'react';
 import type { BlockId } from '../data';
-import { BLOCKS, blockParts, combinationsFor, nationsByAst, nationsIn, playerCountsFor, seatGame, TOP_BLOCKS } from '../data';
+import { BLOCKS, blockParts, combinationsFor, playerCountsFor, TOP_BLOCKS } from '../data';
 import { heritageOffer, startingCredits } from '../engine/game';
 import { Icon } from '../components/Icon';
-import { NationList, Segmented } from '../components/ui';
+import { Segmented } from '../components/ui';
 import { useStore } from '../state/store';
 import { CreateSheet, JoinSheet, Notice } from './SharedGameView';
 import type { JoinReturn, SignInReturn } from '../shared/connect';
 import { versionLabel } from '../version';
 
-/** Home, then the new game's options, then (for a game on this phone only) the nation. */
-type Step = 'home' | 'options' | 'nation';
+/** Home, then the new game's options. The nation is chosen in the game, by the end of turn 1. */
+type Step = 'home' | 'options';
 
 /**
  * Before there is a game on this phone: start one, create a shared one, or join one. Shared games
- * go on to their lobby (LobbyScreen), where nations are chosen.
+ * go on to their lobby (LobbyScreen), where players gather.
  */
 export function SetupScreen({
   joinCode,
@@ -37,7 +37,6 @@ export function SetupScreen({
   const [creating, setCreating] = useState(!!signIn);
   const [block, setBlock] = useState<BlockId | null>(draft?.block ?? null);
   const [players, setPlayers] = useState<number | null>(draft?.playerCount ?? null);
-  const [nation, setNation] = useState('');
   const [buildings, setBuildings] = useState(draft?.buildings ?? false);
   const [heritage, setHeritage] = useState(draft?.heritage ?? false);
   const offerHeritage = block && players !== null && heritageOffer(block, players) === 'optional';
@@ -48,11 +47,6 @@ export function SetupScreen({
   // Mega Empires' player count decides which boxes can be combined; only 12 to 20 leaves a choice.
   const counts = top === 'mega' ? playerCountsFor('mega') : block ? BLOCKS[block].playerCounts : [];
   const combinations = top === 'mega' && players !== null ? combinationsFor(players) : [];
-  // With The Far East and another block, your nation says which Advances you buy.
-  const twoSides = !!block && !!BLOCKS[block].sides;
-  const nations = block && players !== null ? nationsByAst(nationsIn(block, players)) : [];
-  const picked = nations.find((n) => n.civ === nation);
-  const seat = block && players !== null && picked ? seatGame(block, players, picked.civ) : block;
 
   // Each game has its own player counts, so a count from another game is cleared.
   const pickGame = (id: BlockId) => {
@@ -115,31 +109,6 @@ export function SetupScreen({
           </a>
           . Megatracker {versionLabel}.
         </p>
-      </main>
-    );
-
-  if (step === 'nation' && block && players !== null)
-    return (
-      <main className="setup">
-        <SetupHead title="Choose your nation" onBack={() => go('options')} />
-        <p className="setup-note">
-          {twoSides
-            ? picked
-              ? `As ${picked.civ}, you buy ${BLOCKS[seat!].rules === 'fe' ? 'The Far East’s' : 'The West and The East’s'} Civilization Advances.`
-              : 'It decides which Civilization Advances you buy.'
-            : 'In A.S.T. order. You can change it later.'}
-        </p>
-        <NationList nations={nations} selected={picked?.id} onPick={(n) => setNation(n.civ)} label="Your nation" />
-        <div className="setup-cta is-sticky">
-          <button
-            type="button"
-            className="btn btn-primary btn-block"
-            disabled={!picked}
-            onClick={() => picked && dispatch({ type: 'start', block: seat!, playerCount: players, buildings, heritage: !!offerHeritage && heritage, civ: picked.id })}
-          >
-            {picked ? `Start as ${picked.civ}` : 'Start the game'}
-          </button>
-        </div>
       </main>
     );
 
@@ -233,9 +202,18 @@ export function SetupScreen({
       <p className="setup-note">Adds special buildings and their VP to the Cities tab. You can change this later in the menu.</p>
 
       <div className="setup-cta">
-        <button type="button" className="btn btn-primary btn-block" disabled={!block || players === null} onClick={() => (shared ? setCreating(true) : go('nation'))}>
-          {shared ? 'Next: game details' : 'Next: your nation'}
+        <button
+          type="button"
+          className="btn btn-primary btn-block"
+          disabled={!block || players === null}
+          onClick={() => {
+            if (shared) setCreating(true);
+            else if (block && players !== null) dispatch({ type: 'start', block, playerCount: players, buildings, heritage: !!offerHeritage && heritage });
+          }}
+        >
+          {shared ? 'Next: game details' : 'Start the game'}
         </button>
+        {!shared && <p className="setup-note">Choose your nation any time before you end turn 1.</p>}
       </div>
       {creating && (
         <CreateSheet

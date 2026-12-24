@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { BLOCKS, buildingById, exactCounts, sameGame } from '../data';
+import { BLOCKS, buildingById, exactCounts, sameTable } from '../data';
 import type { GameState } from '../engine/game';
 import { playerCountLabel, tableCountLabel } from '../engine/game';
 import type { SharedAstMode } from '../engine/standings';
@@ -9,13 +9,15 @@ import { NationSwatch, Segmented } from '../components/ui';
 import { CODE_LENGTH, CONNECT_FOR_PLAYER, CONNECT_FRAGMENT, CONNECT_QUERY, GAME_NAME_MAX, NAME_MAX, normalizeCode } from '@torontomegaempires/megagames-client';
 import type { CreateDraft, GroupPass, JoinReturn, NewGameSetup, PlayerPass, SignInReturn } from '../shared/connect';
 import { joinSignInErrorText, prepareJoinSignIn, prepareSignIn, signInErrorText } from '../shared/connect';
+import type { LobbyPlayer } from '../shared/lobby';
+import { turnSeats } from '../shared/lobby';
 import { suggestGameName } from '../shared/gameNames';
 import type { StandingView, TableView } from '../shared/megagames';
 import { claimUrl, gamePageUrl, GROUP_SIGNIN, SITE_URL, USE_MOCK } from '../shared/megagames';
 import { errorText, MOCK_SIGNIN_PARAM, PassRefused, savedPlayerName, useShared, useStandingsPolling } from '../state/shared';
 import { useGame, useStore } from '../state/store';
 import { movementOrder, turnStep } from '../engine/sequence';
-import { EndTurnButton } from './BoardFields';
+import { EndTurnButton, usePlayerNation } from './BoardFields';
 
 export const astLabel = (m: SharedAstMode) => (m === 'basic' ? 'Basic A.S.T.' : 'Expert A.S.T.');
 
@@ -27,8 +29,10 @@ export function SharedGameView({
   joinSignIn,
   onSignInHandled,
   onEndTurn,
+  onNation,
 }: {
   onEndTurn: () => void;
+  onNation: () => void;
   joinCode: string | null;
   onJoinHandled: () => void;
   signIn: SignInReturn | null;
@@ -50,7 +54,7 @@ export function SharedGameView({
       <Notice />
       {seat ? (
         view ? (
-          <Standings view={view} onEndTurn={onEndTurn} />
+          <Standings view={view} onEndTurn={onEndTurn} onNation={onNation} />
         ) : (
           <p className="empty">Loading game {seat.code}…</p>
         )
@@ -60,8 +64,8 @@ export function SharedGameView({
             <h2>Game</h2>
           </div>
           <p className="goal-intro muted">
-            Share your score with the table. One player creates a game and reads out its code; everyone else joins with it and
-            chooses a nation. Your progress so far is kept. Once the host starts the game, each phone shows every nation’s score, rank and A.S.T. era as the game goes on.
+            Share your score with the table. One player creates a game and reads out its code; everyone else joins with it.
+            Your progress so far is kept. Once the host starts the game, each phone shows every nation’s score, rank and A.S.T. era as the game goes on.
           </p>
           <div className="panel shared-me">
             <EndTurnButton onClick={onEndTurn} />
@@ -96,8 +100,9 @@ export function Notice() {
   );
 }
 
-function Standings({ view, onEndTurn }: { view: TableView; onEndTurn: () => void }) {
+function Standings({ view, onEndTurn, onNation }: { view: TableView; onEndTurn: () => void; onNation: () => void }) {
   const { game } = useGame();
+  const nation = usePlayerNation();
   const { seat, status, pending, finishing, live, leave, end, remove, forget, sendNow } = useShared();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -135,14 +140,23 @@ function Standings({ view, onEndTurn }: { view: TableView; onEndTurn: () => void
 
       {!ended && (
         <div className="panel shared-me">
-          <SyncLine status={status} pending={pending} finishing={finishing} live={live} onRetry={sendNow} />
+          {nation ? (
+            <SyncLine status={status} pending={pending} finishing={finishing} live={live} onRetry={sendNow} />
+          ) : (
+            <div className="shared-choose">
+              <span className="grow">Choose your nation to join the standings. You’ll need one to end your turn.</span>
+              <button type="button" className="btn" onClick={onNation}>
+                Choose nation
+              </button>
+            </div>
+          )}
           <TableTurn view={view} host={isHost} onEndTurn={onEndTurn} />
         </div>
       )}
 
       {!ended && <MovementOrder standings={view.standings} />}
 
-      <h3 className="list-title standings-title">Standings</h3>
+      {view.standings.length > 0 && <h3 className="list-title standings-title">Standings</h3>}
       <ol className="standings" aria-label="Standings">
         {view.standings.map((s) => (
           <StandingRow
@@ -160,7 +174,27 @@ function Standings({ view, onEndTurn }: { view: TableView; onEndTurn: () => void
           />
         ))}
       </ol>
-      {view.waiting.length > 0 && <p className="muted shared-waiting">Still choosing a nation: {view.waiting.map((w) => w.name).join(', ')}</p>}
+      {view.waiting.length > 0 && (
+        <section aria-label="Still choosing a nation">
+          <h3 className="list-title standings-title">Still choosing a nation</h3>
+          <ul className="lobby-players">
+            {view.waiting.map((w) => (
+              <PlayerRow
+                key={w.seat}
+                player={{ ...w, nation: null }}
+                mine={w.seat === seat?.seat}
+                onRemove={
+                  isHost && !ended && !w.host
+                    ? () => {
+                        if (window.confirm(`Remove ${w.name} from the game?`)) void act(() => remove(w.seat));
+                      }
+                    : undefined
+                }
+              />
+            ))}
+          </ul>
+        </section>
+      )}
       <p className="muted shared-formula">Score: Advance VP + cities + 5 per A.S.T. space moved + special-building VP + 5 for reaching the Late Iron Age alone{BLOCKS[view.block].combination && view.playerCount >= 12 && (view.playerCount >= 21 ? ' (or two or three players, each from a different trade block)' : ' (or two players, one from each trade block)')}.</p>
 
       {error && (
@@ -288,14 +322,14 @@ function TableTurn({ view, host, onEndTurn }: { view: TableView; host: boolean; 
   const { seat } = useShared();
   const endedHere = game.ended?.turn === game.turn;
   if (!endedHere || !seat) return <EndTurnButton onClick={onEndTurn} />;
-  const step = turnStep(view.standings, seat.seat, game.turn, true);
+  const step = turnStep(turnSeats(view), seat.seat, game.turn, true);
   const waiting = step.kind === 'wait' ? step.waiting : [];
   return (
     <div className="table-turn">
       <div className="field turn-row is-done">
         <label>
           Turn {game.turn} ended
-          <span className="hint">{waiting.length ? `Waiting for ${waiting.map((r) => r.nation).join(', ')}` : 'Starting the next turn…'}</span>
+          <span className="hint">{waiting.length ? `Waiting for ${waiting.map((r) => r.label).join(', ')}` : 'Starting the next turn…'}</span>
         </label>
         <button type="button" className="btn btn-quiet" onClick={() => dispatch({ type: 'undoEnded' })}>
           Undo
@@ -303,7 +337,7 @@ function TableTurn({ view, host, onEndTurn }: { view: TableView; host: boolean; 
       </div>
       {host && waiting.length > 0 && (
         <button type="button" className="btn btn-block" onClick={() => dispatch({ type: 'moveTableOn', turn: game.turn })}>
-          Start turn {game.turn + 1} without {waiting.length === 1 ? waiting[0].nation : `${waiting.length} players`}
+          Start turn {game.turn + 1} without {waiting.length === 1 ? waiting[0].label : `${waiting.length} players`}
         </button>
       )}
     </div>
@@ -388,6 +422,34 @@ function StandingRow({ row, mine, behind, onRemove }: { row: StandingView; mine:
   );
 }
 
+/** Someone at the table and their nation, or that they're still choosing one. */
+export function PlayerRow({ player, mine, onRemove }: { player: LobbyPlayer; mine: boolean; onRemove?: () => void }) {
+  return (
+    <li className={mine ? 'is-mine' : undefined}>
+      <span className="grow lobby-name">
+        {player.name}
+        <span className="muted">
+          {mine && ' (you)'}
+          {player.host && ' · host'}
+        </span>
+      </span>
+      {player.nation ? (
+        <span className="lobby-nation">
+          <NationSwatch nation={player.nation} />
+          {player.nation}
+        </span>
+      ) : (
+        <span className="muted">Choosing…</span>
+      )}
+      {onRemove && (
+        <button type="button" className="icon-btn" aria-label={`Remove ${player.name}`} onClick={onRemove}>
+          <Icon name="close" />
+        </button>
+      )}
+    </li>
+  );
+}
+
 export function ShareCode({ code }: { code: string }) {
   const [copied, setCopied] = useState(false);
   const link = `${location.origin}/?join=${code}`;
@@ -414,9 +476,6 @@ export function ShareCode({ code }: { code: string }) {
     </button>
   );
 }
-
-/** Whether two games can be at one table: the same game, or the two sides of one. */
-const sameTable = (a: GameState['block'], b: GameState['block']) => sameGame(BLOCKS[a].sides?.we ?? a, BLOCKS[b].sides?.we ?? b);
 
 function NameField({
   name,
@@ -654,6 +713,7 @@ export function CreateSheet({
  * page: the code waits in storage and the sheet reopens with `signIn`.
  */
 export function JoinSheet({ initialCode, signIn, onClose }: { initialCode: string; signIn: JoinReturn | null; onClose: () => void }) {
+  const { game } = useStore();
   const { find: findGame, join } = useShared();
   const [code, setCode] = useState(() => normalizeCode(signIn?.draft.code ?? initialCode));
   const [found, setFound] = useState<TableView | null>(null);
@@ -700,6 +760,12 @@ export function JoinSheet({ initialCode, signIn, onClose }: { initialCode: strin
 
   const submit = async () => {
     if (!found) return;
+    if (
+      game &&
+      !sameTable(found.block, game.block) &&
+      !window.confirm(`This phone is tracking ${BLOCKS[game.block].name}. Joining a game of ${BLOCKS[found.block].name} clears your Advances and credits once it starts. Continue?`)
+    )
+      return;
     setBusy(true);
     setError(null);
     try {
@@ -776,7 +842,7 @@ export function JoinSheet({ initialCode, signIn, onClose }: { initialCode: strin
                 )}
               </div>
             )}
-            <NameField name={name} setName={setName} hint={found.lobby ? 'You choose your nation in the lobby.' : 'The game has started: you choose your nation next.'} />
+            <NameField name={name} setName={setName} hint={found.lobby ? 'You can choose your nation in the lobby or once the game starts.' : 'The game has started. You choose your nation once you’re in.'} />
             {joined.length > 0 && <p className="hint">Already here: {joined.join(', ')}</p>}
           </>
         )}

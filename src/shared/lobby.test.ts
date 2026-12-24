@@ -5,8 +5,9 @@ import { describe, expect, it } from 'vitest';
 import type { SeatSnapshot } from '../engine/standings';
 import { BLOCKS } from '../data';
 import { newGame } from '../engine/game';
+import { turnStep } from '../engine/sequence';
 import { carriesOn } from '../state/shared';
-import { freeNations, hostChoosesFirst, lobbyPlayers, nationChoices } from './lobby';
+import { freeNations, hostChoosesFirst, lobbyPlayers, nationChoices, turnSeats } from './lobby';
 import { boxOfBlock, seatUpdate, toTableView } from './megagames';
 
 const snap: SeatSnapshot = { owned: [], cities: 0, astPosition: 1, buildings: null };
@@ -31,6 +32,20 @@ describe('a shared game’s lobby', () => {
     ]);
     await api.chooseNation(code, 1, made.seatToken!, { nation: 'Egypt' });
     expect(toTableView(await api.startGame(code, made.creatorToken))).toMatchObject({ lobby: false, waiting: [{ seat: 3, name: 'Cy' }] });
+  });
+
+  it('starts without nations, and the table’s turn waits for whoever is still choosing', async () => {
+    const { api, made, code, view } = await open({ edition: 'the-west', playerCount: 6, seat: { name: 'Ann' } });
+    const bo = await api.joinGame(code, { name: 'Bo' });
+    await api.startGame(code, made.creatorToken);
+    expect(await view()).toMatchObject({ lobby: false, status: 'active', standings: [], waiting: [{ name: 'Ann' }, { name: 'Bo' }] });
+    await api.chooseNation(code, bo.seat, bo.token, { nation: 'Rome', ...seatUpdate({ block: 'west', astMode: 'basic', playerCount: 6 }, { ...snap, ended: 1 }, 0), turn: 1 });
+    const step = turnStep(turnSeats(await view()), bo.seat, 1, true);
+    expect(step).toMatchObject({ kind: 'wait', waiting: [{ seat: 1, label: 'Ann' }] });
+    // Not even Ann's own phone moves on, until the host does so or she chooses and ends the turn.
+    expect(turnStep(turnSeats(await view()), 1, 1, false).kind).toBe('wait');
+    await api.chooseNation(code, 1, made.seatToken!, { nation: 'Egypt', ...seatUpdate({ block: 'west', astMode: 'basic', playerCount: 6 }, { ...snap, ended: 1 }, 0), turn: 1 });
+    expect(turnStep(turnSeats(await view()), bo.seat, 1, true)).toEqual({ kind: 'advance', forced: false });
   });
 
   it('reads a game from a Mega Games without lobbies as started', async () => {

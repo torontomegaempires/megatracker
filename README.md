@@ -75,9 +75,14 @@ How the Game tab uses the API (`src/shared/megagames.ts`, `src/state/shared.tsx`
   sign-in comes straight back with the mock's pass (`mock`, for the group `toronto`). Without signing in, the game isn't in a group; after it ends, the
   host's phone offers Mega Games' claim link to add it to a group's records.
 - A new game opens in its lobby (`src/views/LobbyScreen.tsx`, `src/shared/lobby.ts`): everyone,
-  the host included, joins with a name and chooses a nation there, and the host starts the game.
-  Until the game has started and the seat has a nation, the seat is `entering`: no game starts on
-  the phone and nothing is queued to save. Late joiners pass through the same screen.
+  the host included, joins with a name and may choose a nation there, and the host starts the game.
+  Until then the seat is `entering`: no game starts on the phone. Late joiners go straight in.
+- A nation can be chosen in the game, and changed until the phone's turn 1 ends (`NationSheet`; Mega
+  Games refuses a change after that, and one from before 0.15 any change once the game has started).
+  Ending a turn without one asks for it first. A seat with no nation is in the game's `waiting`:
+  nothing is queued to save until it has one, and the table's turn waits for it. In a game with two
+  sets of Advances, a nation of the other side switches the cards (`setNation` in
+  `src/engine/game.ts`).
   The create sends the table's A.S.T. side and, for The Far East with 3 to 5 players, its box, so
   the lobby shows the right nations at once. A Mega Games before 0.13 sends neither back; joiners
   then wait for the host to choose first.
