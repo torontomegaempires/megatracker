@@ -10,6 +10,8 @@ The live version shows in the app (Menu, and About) and at `/version.json` on th
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-23
+
 ### Added
 - Mega Empires now goes up to 30 players. Pick the exact number, and with 12 to 20 choose West + East or East + Far East; with 21 or more, all three blocks play. Your nation decides whether you buy The West and The East's Civilization Advances or The Far East's.
 - The East can be played with 10 or 11 players, with Zhangzhung and Tibet.
