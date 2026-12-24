@@ -10,6 +10,9 @@ The live version shows in the app (Menu, and About) and at `/version.json` on th
 
 ## [Unreleased]
 
+### Changed
+- Shared games now send Mega Games the colours you chose for free credits, and the credit tokens The Four Arts gives up and Mechanical Clock and Esoteric Doctrine gain or exchange, so its credit figures match yours.
+
 ## [0.17.0] - 2026-12-23
 
 ### Changed

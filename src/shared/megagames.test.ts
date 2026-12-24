@@ -6,12 +6,32 @@ import { BLOCKS, RULES } from '../data';
 import type { SeatSnapshot } from '../engine/standings';
 import { standings } from '../engine/standings';
 import type { SeatSetup } from './megagames';
-import { advanceSlug, blockOfEdition, claimUrl, EDITION, gamePageUrl, playerCountOf, progressOf, seatCap, seatUpdate, toTableView, totalWith } from './megagames';
+import { advanceInput, advanceSlug, blockOfEdition, claimUrl, EDITION, gamePageUrl, playerCountOf, progressOf, seatCap, seatUpdate, toTableView, totalWith } from './megagames';
 import { newGame, reducer } from '../engine/game';
 
 const snap = (over: Partial<SeatSnapshot> = {}): SeatSnapshot => ({ owned: [], cities: 0, astPosition: 1, buildings: null, ...over });
 const west: SeatSetup = { block: 'west', astMode: 'expert', playerCount: 7 };
 const owned = RULES.we.advances.slice(0, 3).map((a) => a.name);
+
+describe('credit choices sent to Mega Games', () => {
+  it('splits free credits into creditChoice, and tokens given up, gained or exchanged into creditTokens', () => {
+    expect(advanceInput('west', 'Monument', { green: 20 })).toEqual({ advance: 'monument', creditChoice: { green: 20 } });
+    expect(advanceInput('fareast', 'The Four Arts', { green: 10, yellow: 10, red: 10, blue: 10, orange: -10 })).toEqual({
+      advance: 'the-four-arts',
+      creditChoice: { green: 10, yellow: 10, red: 10, blue: 10 },
+      creditTokens: { orange: -10 },
+    });
+    expect(advanceInput('fesouth', 'Mechanical Clock', { red: 20 })).toEqual({ advance: 'mechanical-clock', creditTokens: { red: 20 } });
+    expect(advanceInput('fareast', 'Esoteric Doctrine', { blue: 10, red: -10 })).toEqual({ advance: 'esoteric-doctrine', creditTokens: { blue: 10, red: -10 } });
+    expect(advanceInput('fareast', 'Esoteric Doctrine', { blue: 0, red: 0 })).toEqual({ advance: 'esoteric-doctrine' });
+    expect(advanceInput('west', 'Pottery', undefined)).toEqual({ advance: 'pottery' });
+  });
+
+  it("sends a held card's picks with the seat's Advances", () => {
+    const update = seatUpdate({ ...west, block: 'fareast' }, snap({ owned: ['Literature'], creditPicks: { Literature: { red: 5 } } }), 9);
+    expect(update.advances).toEqual([{ advance: 'literature', creditChoice: { red: 5 } }]);
+  });
+});
 
 describe('Mega Games mapping', () => {
   it('makes room for the top of a player-count range and reads it back as the same choice', () => {

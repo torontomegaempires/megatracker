@@ -1,5 +1,5 @@
-import type { Advance, BlockId, RuleSet } from '../data';
-import { buildingIn, nationByName, rulesFor } from '../data';
+import type { Advance, BlockId, Credits, RuleSet } from '../data';
+import { buildingIn, COLORS, nationByName, rulesFor } from '../data';
 import type { GameState } from './game';
 import { MAX_TURN, TOKEN_POOL } from './game';
 import type { AstAge } from './selectors';
@@ -23,6 +23,11 @@ export interface SeatSnapshot {
   astPosition: number;
   /** The player's special buildings, or null when the game doesn't use them. */
   buildings: { civ: string | null; owned: string | null; controlled: string[] } | null;
+  /**
+   * What each held card's credit choices added, net, by card name (only cards with a change). Sent
+   * on to Mega Games as each Advance's credit split and token changes. Not part of the score.
+   */
+  creditPicks?: Record<string, Partial<Credits>>;
   /** The player's latest census, for the table's order of movement. Not part of the score. */
   census?: { turn: number; count: number } | null;
   /** The turn the player has ended and is waiting on the table for. */
@@ -31,10 +36,27 @@ export interface SeatSnapshot {
   movedOn?: number | null;
 }
 
+/** The non-zero credit picks of cards in `owned`, by card name. */
+function heldPicks(owned: string[], picks: Record<string, Partial<Credits>>): Record<string, Partial<Credits>> {
+  const out: Record<string, Partial<Credits>> = {};
+  for (const name of owned) {
+    const p = picks[name];
+    if (!p) continue;
+    const kept: Partial<Credits> = {};
+    for (const c of COLORS) {
+      const v = p[c];
+      if (typeof v === 'number' && Number.isInteger(v) && v !== 0) kept[c] = v;
+    }
+    if (Object.keys(kept).length > 0) out[name] = kept;
+  }
+  return out;
+}
+
 export function snapshotOf(state: GameState): SeatSnapshot {
   const { civ, owned, controlled } = state.buildings;
   return {
     owned: [...state.owned],
+    creditPicks: heldPicks(state.owned, state.creditPicks ?? {}),
     cities: state.board.cities,
     astPosition: state.board.astPosition,
     buildings: buildingsOn(state) ? { civ, owned, controlled: [...controlled] } : null,
@@ -68,8 +90,10 @@ export function cleanSnapshot(block: BlockId, raw: unknown): SeatSnapshot {
       ? { turn: clampInt(c.turn, 1, MAX_TURN, 1), count: clampInt(c.count, 0, TOKEN_POOL, 0) }
       : null;
   const turnOrNull = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 1 ? clampInt(v, 1, MAX_TURN, 1) : null);
+  const picks = s.creditPicks && typeof s.creditPicks === 'object' && !Array.isArray(s.creditPicks) ? (s.creditPicks as Record<string, Partial<Credits>>) : {};
   return {
     owned,
+    creditPicks: heldPicks(owned, picks),
     cities: clampInt(s.cities, 0, MAX_CITIES, 0),
     astPosition: clampInt(s.astPosition, AST_START, AST_MAX, AST_START),
     buildings,
