@@ -8,8 +8,8 @@ calculations — with a new interface. Group-specific enhancements will be added
 
 ## What it does
 
-- **Advances** — pick your game (The West, The East, The Far East or Mega Empires), player
-  count and whether you use the Special Buildings expansion; see every
+- **Advances** — pick your game (The West, The East, The Far East, or Mega Empires for 10 to 30
+  players, with the blocks it combines), player count and whether you use the Special Buildings expansion; see every
   Civilization Advance with your current cost after credits and chain discounts. Filter by
   unowned / affordable / nearly affordable / goal, sort by cost, VP, value, chains and more.
   Advances on your goal are flagged.
@@ -35,7 +35,7 @@ calculations — with a new interface. Group-specific enhancements will be added
 - **AST guide** — optional Basic/Expert Archaeological Succession Table progress.
 - **Game** — shared games: one player creates a game and the rest join with its code. Every
   phone shows each nation's score (Advance VP + cities + 5 per A.S.T. space moved +
-  special-building VP + the 5 VP solo Late Iron Age bonus), rank and A.S.T. era.
+  special-building VP + the 5 VP Late Iron Age bonus), rank and A.S.T. era.
 
 Each player's game is saved in the browser on their device (localStorage). Shared games also
 send a summary (owned Advances, cities, A.S.T. position, special buildings) to

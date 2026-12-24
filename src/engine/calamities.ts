@@ -1,5 +1,5 @@
 import type { Calamity, RuleSet } from '../data';
-import { rulesFor } from '../data';
+import { BLOCKS, rulesFor } from '../data';
 import type { GameState } from './game';
 
 /**
@@ -249,6 +249,32 @@ export function calamityEffect(state: GameState, c: Calamity): CalamityEffect {
 /** Advance names the effects table refers to, for checking it against the generated data. */
 export function effectAdvances(rules: RuleSet): { calamity: string; advance: string }[] {
   return Object.entries(EFFECTS[rules]).flatMap(([calamity, d]) => Object.keys(d.mods).map((advance) => ({ calamity, advance })));
+}
+
+/** Whether The Silk Road's calamity chart replaces the other boxes': games with The Far East and another block. */
+export const usesSilkRoadChart = (state: GameState) => !!rulesFor(state.block).combined;
+
+export interface CalamityLimit {
+  text: string;
+  /** The calamities picked are more than the limit. */
+  over: boolean;
+}
+
+/** How many calamities a player keeps after calamity selection, in Mega Empires' games; null in the others. */
+export function calamityLimit(state: GameState): CalamityLimit | null {
+  const { combination, sides } = BLOCKS[state.block];
+  if (!combination) return null;
+  const n = state.playerCount;
+  const picked = resolveOrder(state, state.calamities);
+  const major = picked.filter((c) => c.category !== 'minor').length;
+  const copies = sides ? 'First discard extra copies of one calamity, keeping your own block’s. ' : n >= 12 ? 'First discard extra copies of one calamity. ' : '';
+  const random = ' Discard any more at random.';
+  if (n >= 12 && n <= 14) return { text: `${copies}Then keep at most 2; minor calamities aren’t used.${random}`, over: picked.length > 2 };
+  if (sides) {
+    const tradeable = picked.filter((c) => c.category === 'tradeable').length;
+    return { text: `${copies}Then keep at most 3 major calamities, 2 of them tradeable, and any minor ones.${random}`, over: major > 3 || tradeable > 2 };
+  }
+  return { text: `${copies}${copies ? 'Then keep' : 'Keep'} at most 3 calamities, 2 of them major.${random}`, over: picked.length > 3 || major > 2 };
 }
 
 const MAJOR_ORDER = { minor: 0, nontradeable: 0, tradeable: 1 };

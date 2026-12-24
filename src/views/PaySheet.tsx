@@ -115,7 +115,7 @@ export function PaySheet({ onClose }: { onClose: () => void }) {
                 <span className="row-main">
                   <span className="row-title">{c.name}</span>
                   <span className="hand-worth">
-                    keep <b className="num">{n - out}</b> of {n} (worth {setValue(c.value, n - out)}){held.includes(c.id) && ' · marked Kept'}
+                    keep <b className="num">{n - out}</b> of {n} (worth {setValue(c, n - out)}){held.includes(c.id) && ' · marked Kept'}
                   </span>
                 </span>
                 <span className="pay-spend">

@@ -19,9 +19,17 @@ export interface SpecialBuilding {
 
 type Row = Omit<SpecialBuilding, 'rules'>;
 
+/**
+ * Orders nations by A.S.T. rank. Numbers repeat between The Far East and the other two, and there
+ * the nation without The Far East's dot on its number goes first.
+ */
+export function compareAst(a: SpecialBuilding, b: SpecialBuilding): number {
+  return a.ast - b.ast || Number(a.rules === 'fe') - Number(b.rules === 'fe');
+}
+
 /** Nations in AST order, for choosing yours. */
 export function nationsByAst(list: SpecialBuilding[]): SpecialBuilding[] {
-  return [...list].sort((a, b) => a.ast - b.ast);
+  return [...list].sort(compareAst);
 }
 
 const WEST_EAST: Row[] = [

@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import type { Calamity, Credits } from '../data';
-import { buildingById, buildingCost, buildingsIn, COLOR_NAMES, COLORS, ERAS, nationsByAst, nationsIn, rulesFor, SPECIAL_BUILDING_VP } from '../data';
+import { buildingById, buildingCost, buildingsIn, COLOR_NAMES, COLORS, ERAS, nationsByAst, nationsOnSide, rulesFor, SPECIAL_BUILDING_VP } from '../data';
 import { choiceCanTap, choicePrompt, choiceReady, choiceTap } from '../engine/credits';
 import { isBarred, zeroCredits } from '../engine/game';
-import { calamityDescription, chainDiscount, cost, creditFor, potentialCities } from '../engine/selectors';
-import { calamityEffect, resolveOrder } from '../engine/calamities';
+import { calamityDescription, chainDiscount, combinedNote, cost, creditFor, potentialCities } from '../engine/selectors';
+import { calamityEffect, resolveOrder, usesSilkRoadChart } from '../engine/calamities';
 import { Icon } from '../components/Icon';
 import { Sheet } from '../components/Sheet';
 import { buildingPoints } from '../engine/selectors';
@@ -105,6 +105,13 @@ export function AdvanceSheet({ name, onClose, onNavigate }: { name: string; onCl
         <div className="section prose">
           <h3>Special ability · after calamities</h3>
           <p>{a.special}</p>
+        </div>
+      )}
+
+      {combinedNote(game, a.name) && (
+        <div className="section prose">
+          <h3>With The Silk Road</h3>
+          <p>{combinedNote(game, a.name)}</p>
         </div>
       )}
 
@@ -227,6 +234,13 @@ function CalamityDetails({ c }: { c: Calamity }) {
         <RulesText html={calamityDescription(game, c)} />
       </div>
       <YourEffect c={c} />
+      {usesSilkRoadChart(game) && (
+        <p className="muted section" style={{ fontSize: 13 }}>
+          {c.otherBlock
+            ? 'This one comes from another block’s cards. How your Advances change it is on The Silk Road’s Calamity Quick Chart for 12–30 players, not here.'
+            : 'Check The Silk Road’s Calamity Quick Chart for 12–30 players: some effects differ from the ones shown here.'}
+        </p>
+      )}
       {(c.secondaryVictims || c.beneficiary) && (
         <div className="section">
           <div className="row-meta">
@@ -434,7 +448,7 @@ export function NationSheet({ onClose, subtitle = 'In A.S.T. order' }: { onClose
   return (
     <Sheet title="Choose nation" subtitle={subtitle} onClose={onClose}>
       <NationList
-        nations={nationsByAst(nationsIn(game.block))}
+        nations={nationsByAst(nationsOnSide(game.block, game.playerCount))}
         selected={game.buildings.civ || undefined}
         onPick={(n) => {
           dispatch({ type: 'setBuildings', buildings: { civ: n.id } });
@@ -482,7 +496,7 @@ function BuildingChoice() {
   const { game, dispatch } = useGame();
   const b = game.buildings;
   const era = ERAS.find((e) => e.id === b.era)!;
-  const available = nationsByAst(buildingsIn(game.block)).filter((x) => !b.controlled.includes(x.id));
+  const available = nationsByAst(buildingsIn(game.block, game.playerCount)).filter((x) => !b.controlled.includes(x.id));
   const own = b.civ && available.some((x) => x.id === b.civ) ? b.civ : '';
   const [picked, setPicked] = useState('');
   const [settingEra, setSettingEra] = useState(false);

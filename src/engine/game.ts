@@ -172,6 +172,7 @@ export const TOKEN_POOL = 55;
  * 12–14, 15–18), with 3–6 and 12 on their own for starting credits; the value is the
  * lowest count in the range.
  */
+/** Player counts older saved games may hold, from before each game had its own choices. */
 export const PLAYER_COUNTS = [
   { value: 3, label: '3' },
   { value: 4, label: '4' },
@@ -243,10 +244,10 @@ function loadEra(saved: unknown, fallback: Era): Era {
 }
 
 /** Special buildings from a saved game, dropping anything unknown; games saved before them start with the expansion off. */
-export function loadBuildings(saved: unknown, block: BlockId): BuildingsState {
+export function loadBuildings(saved: unknown, block: BlockId, playerCount = 0): BuildingsState {
   const fresh = newBuildings();
   const b = (saved ?? {}) as Partial<BuildingsState>;
-  const known = (id: unknown): id is string => !!buildingIn(block, id);
+  const known = (id: unknown): id is string => !!buildingIn(block, id, playerCount);
   const list = (ids: unknown) => (Array.isArray(ids) ? [...new Set(ids.filter(known))] : []);
   const controlled = list(b.controlled);
   const owned = known(b.owned) ? b.owned : null;
@@ -961,7 +962,7 @@ function apply(state: GameState, action: Action): GameState {
     }
     case 'setBuildings': {
       const { civ, era } = action.buildings;
-      if (civ != null && !buildingIn(state.block, civ)) return state;
+      if (civ != null && !buildingIn(state.block, civ, state.playerCount)) return state;
       if (era != null && !ERAS.some((e) => e.id === era)) return state;
       const buildings = { ...state.buildings, ...action.buildings };
       // Nothing is planned while the expansion is off.
@@ -979,20 +980,20 @@ function apply(state: GameState, action: Action): GameState {
       return { ...state, buildings: { ...state.buildings, goal: !state.buildings.goal } };
     case 'chooseBuilding': {
       const b = state.buildings;
-      if (state.queue[0]?.kind !== 'building' || !buildingIn(state.block, action.id) || b.controlled.includes(action.id)) return state;
+      if (state.queue[0]?.kind !== 'building' || !buildingIn(state.block, action.id, state.playerCount) || b.controlled.includes(action.id)) return state;
       const buildings = { ...b, owned: action.id, controlled: [...b.controlled, action.id] };
       return drainQueue({ ...state, buildings, queue: state.queue.slice(1) });
     }
     case 'setOwnedBuilding': {
       // A building already standing in your region, for games tracked from partway through.
       const b = state.buildings;
-      if (!buildingsOn(state) || b.owned || !buildingIn(state.block, action.id)) return state;
+      if (!buildingsOn(state) || b.owned || !buildingIn(state.block, action.id, state.playerCount)) return state;
       const controlled = b.controlled.includes(action.id) ? b.controlled : [...b.controlled, action.id];
       return { ...state, buildings: { ...b, owned: action.id, controlled, considering: false } };
     }
     case 'toggleControl': {
       const b = state.buildings;
-      if (!buildingIn(state.block, action.id)) return state;
+      if (!buildingIn(state.block, action.id, state.playerCount)) return state;
       if (b.controlled.includes(action.id)) {
         const controlled = b.controlled.filter((id) => id !== action.id);
         return { ...state, buildings: { ...b, controlled, sacrificing: b.sacrificing.filter((id) => id !== action.id) } };

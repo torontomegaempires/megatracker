@@ -1,6 +1,7 @@
 import type { CreateGameRequest, LiveGame } from '@torontomegaempires/megagames-client';
 import { isNewerView, LiveApiError, normalizeCode } from '@torontomegaempires/megagames-client';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { BLOCKS, seatGame } from '../data';
 import type { SeatSnapshot } from '../engine/standings';
 import { astMove, checkpointScore, snapshotOf, tableSeats } from '../engine/standings';
 import { turnStep } from '../engine/sequence';
@@ -321,12 +322,15 @@ export function SharedProvider({ children }: { children: ReactNode }) {
     async (draft: CreateDraft, pass: GroupPass | null) => {
       const from = draft.setup ?? game;
       if (!from) return;
-      const setup: SeatSetup = { block: from.block, astMode: draft.astMode, playerCount: from.playerCount };
-      const from_ = draft.setup ? newGame(draft.setup.block, draft.setup.playerCount) : game!;
+      // In a game with two sets of Advances, the nation picked says which this seat holds.
+      const block = draft.setup ? seatGame(draft.setup.block, draft.setup.playerCount, draft.nation) : from.block;
+      const setup: SeatSetup = { block, astMode: draft.astMode, playerCount: from.playerCount };
+      const from_ = draft.setup ? newGame(block, draft.setup.playerCount) : game!;
       const snap = snapshotOf(from_);
       const body = seatUpdate(setup, snap, totalWith(null, 0, setup, snap), progressOf(from_));
       const request: CreateGameRequest = {
         edition: EDITION[setup.block],
+        ...(BLOCKS[setup.block].combination && { combination: BLOCKS[setup.block].combination }),
         playerCount: seatCap(setup.block, setup.playerCount),
         seat: { name: draft.playerName, nation: draft.nation, ...body },
         name: draft.gameName,
@@ -362,7 +366,7 @@ export function SharedProvider({ children }: { children: ReactNode }) {
 
   const join = useCallback(
     async (found: TableView, name: string, nation: string, snap: SeatSnapshot, progress?: SeatProgress) => {
-      const setup: SeatSetup = { block: found.block, astMode: found.astMode, playerCount: found.playerCount };
+      const setup: SeatSetup = { block: seatGame(found.block, found.playerCount, nation), astMode: found.astMode, playerCount: found.playerCount };
       const body = seatUpdate(setup, snap, totalWith(null, 0, setup, snap), progress);
       const joined = await client.joinGame(found.code, { name, nation, ...body });
       write(NAME_KEY, name);
