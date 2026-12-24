@@ -11,8 +11,8 @@ export interface Spend {
   treasury: number;
 }
 
-/** 8 cards, or 9 with 12 or more players. */
-const baseHandLimit = (playerCount: number) => (playerCount >= 12 ? 9 : 8);
+/** 8 cards, 9 with 12 or more players, or 10 with 21 or more. */
+const baseHandLimit = (playerCount: number) => (playerCount >= 21 ? 10 : playerCount >= 12 ? 9 : 8);
 const HAND_LIMIT_CHANGES = {
   we: { Roadbuilding: 1 },
   fe: { 'Paper Money': 1, 'Postal System': 1, Horsemanship: -1 },
@@ -71,7 +71,7 @@ export function suggestSpend(state: GameState): Spend {
     .filter(([id, n]) => n > 0 && !held.includes(id))
     .map(([id, n]) => {
       const commodity = deck.get(id) ?? commodityById(id);
-      return { id, n, value: commodity?.value ?? 0, complete: !!commodity && commodity.max > 0 && n >= commodity.max };
+      return { id, n, value: commodity?.value ?? 0, max: commodity?.max ?? 0 };
     })
     .sort((a, b) => b.value - a.value);
   const inHand = Object.values(hand).reduce((t, n) => t + n, 0);
@@ -89,12 +89,14 @@ export function suggestSpend(state: GameState): Spend {
       if (best && loss > best.loss) return;
       if (count + after[i] < mustSpend) return;
       if (i < piles.length) {
-        const { n, value, complete } = piles[i];
+        const pile = piles[i];
+        const { n, value, max } = pile;
         for (let k = 0; k <= n; k++) {
           take[i] = k;
-          // A complete set turned in whole has nothing left to grow into.
-          const lost = complete && k === n ? 0 : setValue(value, n) - setValue(value, n - k);
-          visit(i + 1, loss + lost, count + k, plain + setValue(value, k));
+          // Complete sets turned in whole have nothing left to grow into.
+          const whole = max > 0 ? Math.floor(k / max) * value * max * max : 0;
+          const lost = setValue(pile, n) - setValue(pile, n - k) - whole;
+          visit(i + 1, loss + lost, count + k, plain + setValue(pile, k));
         }
         take[i] = 0;
         return;

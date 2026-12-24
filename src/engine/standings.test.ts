@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { RULES } from '../data';
+import { RULES, tradeBlock } from '../data';
 import { newGame, reducer } from './game';
 import type { SeatSnapshot } from './standings';
-import { ageOfSpace, astMove, astTrack, cleanSnapshot, qualifiedAge, scoreSeat, snapshotOf, standings, tradeBlock } from './standings';
+import { ageOfSpace, astMove, astTrack, cleanSnapshot, qualifiedAge, scoreSeat, snapshotOf, standings } from './standings';
 
 const we = RULES.we.advances;
 const byPrice = (min: number, max: number) => we.filter((a) => a.price >= min && a.price <= max);

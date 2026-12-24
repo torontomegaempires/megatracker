@@ -1,6 +1,6 @@
 // Rules for the start of the sequence of play: Tax Collection and the census taken in Population
 // Expansion, which sets the order of movement.
-import { nationByName, rulesFor } from '../data';
+import { compareAst, nationByName, rulesFor } from '../data';
 import type { GameState } from './game';
 import { owns, tokenCount } from './selectors';
 
@@ -85,8 +85,12 @@ export function movesLast(owned: readonly string[]): boolean {
   return MOVE_LAST_ADVANCES.some((n) => owned.includes(n));
 }
 
-/** A nation's place on the A.S.T., for settling ties; unknown nations go last. */
-const astRank = (nation: string) => nationByName(nation)?.ast ?? Number.MAX_SAFE_INTEGER;
+/** Orders two nations by A.S.T. rank, for settling ties; unknown nations go last. */
+function byAstRank(a: string, b: string): number {
+  const [x, y] = [nationByName(a), nationByName(b)];
+  if (x && y) return compareAst(x, y);
+  return Number(!x) - Number(!y) || a.localeCompare(b);
+}
 
 /**
  * The order of movement: players holding Military or Military Strategy move after everyone
@@ -94,7 +98,7 @@ const astRank = (nation: string) => nationByName(nation)?.ast ?? Number.MAX_SAFE
  * on the A.S.T. Seats that haven't counted this turn are kept apart, in A.S.T. order.
  */
 export function movementOrder<T extends CensusEntry>(entries: T[]): { order: T[]; uncounted: T[] } {
-  const byAst = (a: T, b: T) => astRank(a.nation) - astRank(b.nation) || a.nation.localeCompare(b.nation);
+  const byAst = (a: T, b: T) => byAstRank(a.nation, b.nation);
   const order = entries
     .filter((e) => e.census !== null)
     .sort((a, b) => Number(a.movesLast) - Number(b.movesLast) || b.census! - a.census! || byAst(a, b));

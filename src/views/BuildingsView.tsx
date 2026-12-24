@@ -39,7 +39,7 @@ function OwnBuilding({ onPurchase }: { onPurchase: () => void }) {
   const b = game.buildings;
   const cost = buildingCost(b.era);
   // Anything not already on the board can be built; suggest your own civilization's first.
-  const available = buildingsIn(game.block).filter((x) => !b.controlled.includes(x.id));
+  const available = buildingsIn(game.block, game.playerCount).filter((x) => !b.controlled.includes(x.id));
   const [picked, setPick] = useState('');
   const pick = picked || (b.civ && available.some((x) => x.id === b.civ) ? b.civ : '');
   const chosen = available.find((x) => x.id === pick);
@@ -135,7 +135,7 @@ function OtherBuildings() {
   const { game, dispatch } = useGame();
   const b = game.buildings;
   const others = b.controlled.filter((id) => id !== b.owned).map((id) => buildingById(id)!);
-  const addable = buildingsIn(game.block).filter((x) => !b.controlled.includes(x.id) && x.id !== b.owned);
+  const addable = buildingsIn(game.block, game.playerCount).filter((x) => !b.controlled.includes(x.id) && x.id !== b.owned);
 
   return (
     <>

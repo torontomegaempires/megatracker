@@ -10,6 +10,12 @@ The live version shows in the app (Menu, and About) and at `/version.json` on th
 
 ## [Unreleased]
 
+### Added
+- Mega Empires now goes up to 30 players. Pick the exact number, and with 12 to 20 choose West + East or East + Far East; with 21 or more, all three blocks play. Your nation decides whether you buy The West and The East's Civilization Advances or The Far East's.
+- The East can be played with 10 or 11 players, with Zhangzhung and Tibet.
+- Games with The Far East and another block use The Silk Road's trade cards, special buildings, hand limit and Late Iron Age bonus, and Advances that work differently there say so. In Mega Empires, the Calamities tab says how many calamities you may keep.
+- Shared games of Mega Empires now send your Civilization Advances to Mega Games.
+
 ## [0.18.0] - 2026-12-23
 
 ### Changed

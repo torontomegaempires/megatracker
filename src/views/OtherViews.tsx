@@ -2,7 +2,7 @@ import { handLimit } from '../engine/spend';
 import { useEffect, useRef, useState } from 'react';
 import type { Commodity } from '../data';
 import { buildingById, commoditiesFor, commodityById, rulesFor, setValue } from '../data';
-import { resolveOrder } from '../engine/calamities';
+import { calamityLimit, resolveOrder } from '../engine/calamities';
 import { buildingsOn, calamityDescription, cityModifiers, fundsBreakdown, ownedTradePowers, potentialCities, specialAbilities, tradeCardCost, visibleCalamities } from '../engine/selectors';
 import { Icon } from '../components/Icon';
 import { RulesText, Stepper } from '../components/ui';
@@ -215,13 +215,13 @@ function HandList() {
               <span className="row-main">
                 <span className="row-title">{c.name}</span>
                 <span className="hand-worth">
-                  {isHeld ? 'Kept · ' : ''}worth <b className="num">{setValue(c.value, counted)}</b>
+                  {isHeld ? 'Kept · ' : ''}worth <b className="num">{setValue(c, counted)}</b>
                   {sub?.set.id === c.id && <> +1 {sub.substitute.name}</>}
                   {sub?.substitute.id === c.id && <> · 1 as {sub.set.name}</>}
                   {fromBuildings > 0 && <> +{fromBuildings === 1 ? '1 wildcard' : `${fromBuildings} wildcards`}</>}
                 </span>
               </span>
-              <Stepper label={`${c.name} cards`} value={n} min={0} max={Math.max(c.max, n)} onChange={(count) => dispatch({ type: 'setCommodity', id: c.id, count })} />
+              <Stepper label={`${c.name} cards`} value={n} min={0} max={Math.max(c.copies ?? c.max, n)} onChange={(count) => dispatch({ type: 'setCommodity', id: c.id, count })} />
               <button type="button" className="chip hold-chip" aria-pressed={isHeld} onClick={() => dispatch({ type: 'toggleHeld', id: c.id })}>
                 {isHeld ? 'Kept' : 'Keep'}
               </button>
@@ -340,7 +340,7 @@ function CommodityPicker() {
               <div className="qty" role="group" aria-label={`How many ${picked.name} cards?`}>
                 <div className="qty-head">How many {picked.name}?</div>
                 <div className="qty-grid">
-                  {Array.from({ length: picked.max + (hand[picked.id] ? 1 : 0) }, (_, i) => (hand[picked.id] ? i : i + 1)).map((n) => (
+                  {Array.from({ length: (picked.copies ?? picked.max) + (hand[picked.id] ? 1 : 0) }, (_, i) => (hand[picked.id] ? i : i + 1)).map((n) => (
                     <button
                       key={n}
                       type="button"
@@ -352,7 +352,7 @@ function CommodityPicker() {
                       }}
                     >
                       <span className="qty-n num">{n === 0 ? 'None' : n}</span>
-                      {n > 0 && <span className="qty-v num">{setValue(picked.value, n)}</span>}
+                      {n > 0 && <span className="qty-v num">{setValue(picked, n)}</span>}
                     </button>
                   ))}
                 </div>
@@ -377,6 +377,7 @@ export function CalamitiesView({ onOpen }: { onOpen: (name: string) => void }) {
       <div className="page-head">
         <h2>Calamities</h2>
       </div>
+      <CalamityLimit />
       <CalamityBuilding />
       <div className="toggles" role="group" aria-label="Show">
         <button type="button" className="chip" aria-pressed={v.major} onClick={() => toggle('major')}>
@@ -434,6 +435,20 @@ export function CalamitiesView({ onOpen }: { onOpen: (name: string) => void }) {
         </ul>
       )}
     </>
+  );
+}
+
+/** With 10 or more players: how many calamities you may keep, and who they can involve. */
+function CalamityLimit() {
+  const { game } = useGame();
+  const limit = calamityLimit(game);
+  if (!limit) return null;
+  return (
+    <div className="panel calamity-limit">
+      <p>{limit.text}</p>
+      {game.playerCount >= 12 && <p>A non-tradeable calamity only involves players in its victim’s block. A tradeable one can reach any block.</p>}
+      {limit.over && <p className="bad">You have picked more than you may keep.</p>}
+    </div>
   );
 }
 

@@ -17,6 +17,8 @@ export interface NewGameSetup {
   playerCount: number;
   buildings: boolean;
   heritage: boolean;
+  /** The nation picked on the setup screen, if it asked. */
+  nation?: string;
 }
 
 /** The create sheet's choices, kept while the host signs in. */

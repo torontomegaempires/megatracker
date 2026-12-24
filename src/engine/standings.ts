@@ -1,5 +1,5 @@
 import type { Advance, BlockId, Credits, RuleSet } from '../data';
-import { buildingIn, COLORS, nationByName, rulesFor } from '../data';
+import { buildingIn, COLORS, nationByName, rulesFor, seatGame, tradeBlock } from '../data';
 import type { GameState } from './game';
 import { MAX_TURN, TOKEN_POOL } from './game';
 import type { AstAge } from './selectors';
@@ -70,14 +70,14 @@ const clampInt = (v: unknown, min: number, max: number, fallback: number) =>
   typeof v === 'number' && Number.isFinite(v) ? Math.max(min, Math.min(max, Math.round(v))) : fallback;
 
 /** A snapshot sent by a phone, keeping only Advances, buildings and numbers that make sense for this block. */
-export function cleanSnapshot(block: BlockId, raw: unknown): SeatSnapshot {
+export function cleanSnapshot(block: BlockId, raw: unknown, playerCount = 0): SeatSnapshot {
   const s = (raw ?? {}) as Partial<Record<keyof SeatSnapshot, unknown>>;
   const rules = rulesFor(block);
   const owned = Array.isArray(s.owned) ? [...new Set(s.owned.filter((n): n is string => typeof n === 'string' && rules.byName.has(n)))] : [];
   let buildings: SeatSnapshot['buildings'] = null;
   if (s.buildings && typeof s.buildings === 'object') {
     const b = s.buildings as Record<string, unknown>;
-    const known = (id: unknown): id is string => !!buildingIn(block, id);
+    const known = (id: unknown): id is string => !!buildingIn(block, id, playerCount);
     buildings = {
       civ: known(b.civ) ? b.civ : null,
       owned: known(b.owned) ? b.owned : null,
@@ -258,36 +258,23 @@ export interface Standing extends SeatInput {
 }
 
 /**
- * A nation's trade block in a Mega Empires game of 12 or more, or null when there are no blocks or
- * the nation is unknown. A nation keeps to its own game's block, apart from two of The West's:
- * Assyria is in the East block with 12-16 players, and Egypt with 13-14.
- */
-export function tradeBlock(block: BlockId, players: number, nation: string): 'west' | 'east' | null {
-  if (block !== 'mega' || players < 12) return null;
-  const n = nationByName(nation);
-  if (!n || n.rules !== 'we') return null;
-  if (n.id === 'assyria' && players <= 16) return 'east';
-  if (n.id === 'egypt' && (players === 13 || players === 14)) return 'east';
-  return n.ast % 2 === 1 ? 'west' : 'east';
-}
-
-/**
- * The seats that earn the A.S.T. bonus among those in the Late Iron Age: one alone, or two from
- * different trade blocks. With any more, nobody does.
+ * The seats that earn the A.S.T. bonus among those in the Late Iron Age: one alone, or, with 12 or
+ * more players, two that are all from different trade blocks (up to three with 21 or more). With
+ * any more, or two in one block, nobody does.
  */
 function bonusSeats<T extends { nation: string }>(block: BlockId, players: number, late: T[]): T[] {
-  if (late.length === 1) return late;
-  if (late.length !== 2) return [];
-  const [a, b] = late.map((s) => tradeBlock(block, players, s.nation));
-  return a && b && a !== b ? late : [];
+  if (late.length <= 1) return late;
+  if (late.length > (players >= 21 ? 3 : 2)) return [];
+  const blocks = late.map((s) => tradeBlock(block, players, s.nation));
+  return blocks.every(Boolean) && new Set(blocks).size === late.length ? late : [];
 }
 
 /**
- * Every seat scored, with the A.S.T. bonus applied, highest score first. `playerCount` is the
+ * Every seat scored by the rules its nation plays under, with the A.S.T. bonus applied, highest score first. `playerCount` is the
  * game's PLAYER_COUNTS value, the lowest of its range; more seats than that at the table count.
  */
 export function standings(block: BlockId, mode: SharedAstMode, seats: SeatInput[], playerCount: number): Standing[] {
-  const scored = seats.map((s) => ({ ...s, rank: 0, score: scoreSeat(block, mode, s.snapshot) }));
+  const scored = seats.map((s) => ({ ...s, rank: 0, score: scoreSeat(seatGame(block, playerCount, s.nation), mode, s.snapshot) }));
   const late = scored.filter((s) => s.score.astPosition >= LATE_IRON_AGE_POSITION);
   for (const { score } of bonusSeats(block, Math.max(playerCount, seats.length), late)) {
     score.soloAstBonus = SOLO_AST_BONUS;
