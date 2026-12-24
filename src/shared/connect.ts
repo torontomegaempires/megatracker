@@ -28,6 +28,8 @@ export interface CreateDraft {
   astMode: SharedAstMode;
   gameName: string;
   isPublic: boolean;
+  /** The exact number of players, when the game's range covers more than one and it matters. */
+  playerCount?: number;
   /** Set when creating from the setup screen: the game to start on this phone. */
   setup: NewGameSetup | null;
 }

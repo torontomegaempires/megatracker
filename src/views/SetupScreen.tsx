@@ -94,7 +94,7 @@ export function SetupScreen({
       {block ? (
         <Segmented
           label="Player count"
-          columns={Math.min(counts.length, counts.length > 8 ? 7 : 8)}
+          columns={counts.length > 6 ? 4 : counts.length}
           value={players ?? -1}
           onChange={pickPlayers}
           options={counts.map((p) => ({ value: p.value, label: p.label }))}

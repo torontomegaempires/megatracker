@@ -2,10 +2,10 @@ import { combinationFor, combinationSeats, createLiveClient } from '@torontomega
 import { createMockLiveApi } from '@torontomegaempires/megagames-client/mock';
 import { describe, expect, it } from 'vitest';
 import type { BlockId } from '../data';
-import { BLOCKS, buildingsIn, combinationsFor, commoditiesFor, commodityById, nationByName, nationsByAst, nationsIn, nationsOnSide, playerCountsFor, RULES, rulesFor, sameGame, seatGame, setValue, TOP_BLOCKS, tradeBlock } from '../data';
-import { blockOfEdition, EDITION, seatCap, seatUpdate, toTableView } from '../shared/megagames';
+import { BLOCKS, buildingsIn, combinationsFor, commoditiesFor, commodityById, exactCounts, nationByName, nationsByAst, nationsIn, nationsOnSide, playerCountsFor, RULES, rulesFor, sameGame, seatGame, setValue, TOP_BLOCKS, tradeBlock } from '../data';
+import { blockOfEdition, EDITION, playerCountOf, seatCap, seatUpdate, toTableView } from '../shared/megagames';
 import { calamityEffect, calamityLimit } from './calamities';
-import { newGame, reducer, startingCredits, type GameState } from './game';
+import { newGame, playerCountLabel, reducer, startingCredits, tableCountLabel, type GameState } from './game';
 import { combinedNote, fundsBreakdown } from './selectors';
 import { movementOrder } from './sequence';
 import { handLimit, reviewSpend, suggestSpend } from './spend';
@@ -45,13 +45,51 @@ function lineUp(block: BlockId, n: number): string[] {
 }
 
 describe('Mega Empires with 10 to 30 players', () => {
-  it('keeps four games on the start screen, with every count under Mega Empires', () => {
+  it('keeps four games on the start screen, with Mega Empires’ counts in groups', () => {
     expect(TOP_BLOCKS).toEqual(['west', 'east', 'fareast', 'mega']);
-    expect(playerCountsFor('mega').map((p) => p.value)).toEqual(Array.from({ length: 21 }, (_, i) => i + 10));
+    expect(playerCountsFor('mega').map((p) => p.label)).toEqual(['10–11', '12', '13–14', '15–18', '19–20', '21–29', '30']);
+    expect(playerCountsFor('east').at(-1)!.label).toBe('10–11');
     expect(combinationsFor(11)).toEqual(['mega']);
     expect(combinationsFor(12)).toEqual(['mega', 'silk']);
     expect(combinationsFor(20)).toEqual(['mega', 'silk']);
     expect(combinationsFor(21)).toEqual(['silk3']);
+  });
+
+  it('groups only counts that play alike on a phone', () => {
+    const play = (block: BlockId, n: number) => ({
+      credits: startingCredits(n),
+      cards: commoditiesFor(block, n),
+      hand: handLimit(newGame(block, n)),
+      calamities: calamityLimit(newGame(block, n))?.text,
+      buildings: buildingsIn(block, n),
+      advances: nationsIn(block, n).map((x) => [x.civ, seatGame(block, n, x.civ)]),
+    });
+    for (const block of ['mega', 'silk', 'silk3'] as const) {
+      for (const { value, max } of BLOCKS[block].playerCounts) {
+        for (let n = value + 1; n <= max; n++) expect(play(block, n)).toEqual(play(block, value));
+      }
+    }
+    expect(play('east', 11)).toEqual(play('east', 10));
+  });
+
+  it('asks for the exact count only to share a Mega Empires range, and reads it back', () => {
+    expect(exactCounts('mega', 15)).toEqual([15, 16, 17, 18]);
+    expect(exactCounts('silk3fe', 23)).toHaveLength(9);
+    expect(exactCounts('silk', 12)).toEqual([]);
+    expect(exactCounts('silk3', 30)).toEqual([]);
+    expect(exactCounts('east', 10)).toEqual([]);
+    for (const block of ['mega', 'silk', 'silk3'] as const) {
+      for (const p of BLOCKS[block].playerCounts) {
+        for (let n = p.value; n <= p.max; n++) {
+          expect(seatCap(block, n)).toBe(n);
+          expect(playerCountOf(block, n)).toBe(n);
+          expect(playerCountLabel(block, n)).toBe(p.label);
+          expect(tableCountLabel(block, n)).toBe(String(n));
+        }
+      }
+    }
+    expect(seatCap('east', 10)).toBe(11);
+    expect(playerCountOf('east', 11)).toBe(10);
   });
 
   it('offers only what Mega Games accepts: combinations, counts and nations', () => {
@@ -72,7 +110,8 @@ describe('Mega Empires with 10 to 30 players', () => {
 
   it('splits the line-ups on the setup maps into even blocks', () => {
     for (const block of ['mega', 'silk', 'silk3'] as const) {
-      for (const { value: n } of BLOCKS[block].playerCounts.filter((p) => p.value >= 12)) {
+      const ranges = BLOCKS[block].playerCounts.filter((p) => p.value >= 12);
+      for (let n = ranges[0].value; n <= ranges.at(-1)!.max; n++) {
         const seats = lineUp(block, n);
         expect(new Set(seats).size).toBe(n);
         const offered = nationsIn(block, n).map((x) => x.civ);
@@ -208,7 +247,7 @@ describe('sharing a Silk Road game', () => {
   it('scores each seat by its own Advances, and sends both kinds to Mega Games', async () => {
     const mock = createMockLiveApi();
     const api = createLiveClient({ baseUrl: 'http://mock.test', fetch: mock.fetch });
-    const n = 21;
+    const n = 25;
     const update = (nation: string, owned: string[]) => seatUpdate({ block: seatGame('silk3', n, nation), astMode: 'basic', playerCount: n }, snap({ owned }), 0);
     const west = RULES.we.advances.slice(0, 2).map((a) => a.name);
     const far = RULES.fe.advances.slice(0, 3).map((a) => a.name);

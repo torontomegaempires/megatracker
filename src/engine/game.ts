@@ -1,5 +1,5 @@
 import type { BlockId, Credits, Era, ExtraCredit } from '../data';
-import { BLOCKS, buildingIn, COLORS, ERAS, rulesFor } from '../data';
+import { BLOCKS, buildingIn, COLORS, ERAS, playerCountRange, rulesFor } from '../data';
 import { buildingsOn, CITY_LIMIT, cityCost, citySupport, freePickMatches, tokenCount } from './selectors';
 import { reviewSpend, suggestSpend, type Spend } from './spend';
 
@@ -78,7 +78,8 @@ export interface GameState {
   block: BlockId;
   /**
    * Number of players: a PLAYER_COUNTS value, where 7 stands for 7–8, 10 for 10–11, 13 for
-   * 13–14 and 15 for 15–18. Games saved before those bands used 7 for 7–11 and 13 for 13+.
+   * 13–14 and 15 for 15–18, or in Mega Empires any count in its range (a shared game has the
+   * exact one). Games saved before those bands used 7 for 7–11 and 13 for 13+.
    * 0 is a legacy "other" from games saved before any of those choices existed.
    */
   playerCount: number;
@@ -189,7 +190,13 @@ export const PLAYER_COUNTS = [
 /** How a game's player count reads, using that game's own ranges (The Far East's 6 is 6–8). */
 export function playerCountLabel(block: BlockId, playerCount: number): string {
   const label = (list: readonly { value: number; label: string }[]) => list.find((p) => p.value === playerCount)?.label;
-  return label(BLOCKS[block].playerCounts) ?? label(PLAYER_COUNTS) ?? String(playerCount);
+  const range = playerCountRange(block, playerCount);
+  return playerCount >= range.value && playerCount <= range.max ? range.label : (label(PLAYER_COUNTS) ?? String(playerCount));
+}
+
+/** How a shared game's player count reads: exact in Mega Empires, where the host gave the number. */
+export function tableCountLabel(block: BlockId, playerCount: number): string {
+  return BLOCKS[block].combination ? String(playerCount) : playerCountLabel(block, playerCount);
 }
 
 export function zeroCredits(): Credits {

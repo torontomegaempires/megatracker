@@ -26,10 +26,14 @@ export type RuleSet = 'we' | 'fe';
 
 /**
  * A player count choice: the value is the lowest count in the range, and is what a game saves.
- * Ranges share a trade card deck and starting credits.
+ * A range shares its trade cards, starting credits, limits, nations and Advances. In Mega Empires
+ * a few nations still change trade blocks within one, so a shared game has the exact count, and any
+ * count in the range may be saved.
  */
 export interface PlayerCount {
   value: number;
+  /** The highest count in the range. */
+  max: number;
   label: string;
 }
 
@@ -38,7 +42,7 @@ export interface Block {
   /** The letters on the game's colored mark. */
   mark: string;
   rules: RuleSet;
-  playerCounts: PlayerCount[];
+  playerCounts: readonly PlayerCount[];
   /** A box of a bigger game: chosen on the start screen under that game, by its `part` name. */
   partOf?: BlockId;
   part?: string;
@@ -50,23 +54,23 @@ export interface Block {
   nations?: string[];
 }
 
-const pc = (value: number, label = String(value)): PlayerCount => ({ value, label });
-/** Every count from one to another: Mega Empires needs the exact number, as nations change blocks with it. */
-const each = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => pc(from + i));
+const pc = (value: number, max = value): PlayerCount => ({ value, max, label: max > value ? `${value}–${max}` : String(value) });
+/** The ranges both of the combinations 12 to 20 players can choose share. */
+const TWO_BLOCKS = [pc(12), pc(13, 14), pc(15, 18), pc(19, 20)];
 
-const SILK = { name: 'Mega Empires – East + Far East', mark: 'ME', playerCounts: each(12, 20), partOf: 'mega', part: 'East + Far East', combination: 'east-far-east', sides: { we: 'silk', fe: 'silkfe' } } as const;
-const SILK_3 = { name: 'Mega Empires – all three', mark: 'ME', playerCounts: each(21, 30), partOf: 'mega', part: 'All three', combination: 'west-east-far-east', sides: { we: 'silk3', fe: 'silk3fe' } } as const;
+const SILK = { name: 'Mega Empires – East + Far East', mark: 'ME', playerCounts: TWO_BLOCKS, partOf: 'mega', part: 'East + Far East', combination: 'east-far-east', sides: { we: 'silk', fe: 'silkfe' } } as const;
+const SILK_3 = { name: 'Mega Empires – all three', mark: 'ME', playerCounts: [pc(21, 29), pc(30)], partOf: 'mega', part: 'All three', combination: 'west-east-far-east', sides: { we: 'silk3', fe: 'silk3fe' } } as const;
 
 export const BLOCKS: Record<BlockId, Block> = {
-  west: { name: 'The West', mark: 'W', rules: 'we', playerCounts: [pc(3), pc(4), pc(5), pc(6), pc(7, '7–8'), pc(9)] },
-  east: { name: 'The East', mark: 'E', rules: 'we', playerCounts: [pc(3), pc(4), pc(5), pc(6), pc(7, '7–8'), pc(9), pc(10), pc(11)] },
+  west: { name: 'The West', mark: 'W', rules: 'we', playerCounts: [pc(3), pc(4), pc(5), pc(6), pc(7, 8), pc(9)] },
+  east: { name: 'The East', mark: 'E', rules: 'we', playerCounts: [pc(3), pc(4), pc(5), pc(6), pc(7, 8), pc(9), pc(10, 11)] },
   // The Far East adds its extra commodity sets at 9–11 players and a census board for 6–11.
   // 6–8 is saved as 6, so the whole range starts with 6 players' 5 credits (a group decision).
   // With 3–5 players it is one box, North or South, so both boxes together start at 6.
-  fareast: { name: 'The Far East', mark: 'FE', rules: 'fe', playerCounts: [pc(6, '6–8'), pc(9, '9–11')], part: 'Both' },
+  fareast: { name: 'The Far East', mark: 'FE', rules: 'fe', playerCounts: [pc(6, 8), pc(9, 11)], part: 'Both' },
   fenorth: { name: 'The Far East – North', mark: 'FE', rules: 'fe', playerCounts: [pc(3), pc(4), pc(5)], partOf: 'fareast', part: 'North', nations: ['mongol', 'heian', 'ming', 'tang', 'song'] },
   fesouth: { name: 'The Far East – South', mark: 'FE', rules: 'fe', playerCounts: [pc(3), pc(4), pc(5)], partOf: 'fareast', part: 'South', nations: ['majapahit', 'daiviet', 'srivijaya', 'khmer', 'sulawesi'] },
-  mega: { name: 'Mega Empires', mark: 'ME', rules: 'we', playerCounts: each(10, 20), part: 'West + East', combination: 'west-east' },
+  mega: { name: 'Mega Empires', mark: 'ME', rules: 'we', playerCounts: [pc(10, 11), ...TWO_BLOCKS], part: 'West + East', combination: 'west-east' },
   silk: { ...SILK, rules: 'we' },
   silkfe: { ...SILK, rules: 'fe' },
   silk3: { ...SILK_3, rules: 'we' },
@@ -237,13 +241,25 @@ export function blockParts(id: BlockId): BlockId[] {
   return [id, ...(Object.keys(BLOCKS) as BlockId[]).filter((b) => BLOCKS[b].partOf === id && !BLOCKS[b].combination)];
 }
 
+/** The range a player count falls in, or the nearest one below for a count the game doesn't have. */
+export function playerCountRange(block: BlockId, playerCount: number): PlayerCount {
+  const { playerCounts } = BLOCKS[block];
+  return playerCounts.findLast((p) => p.value <= playerCount) ?? playerCounts[0];
+}
+
+/** The exact counts to choose from when sharing a game: none when its range says enough. */
+export function exactCounts(block: BlockId, playerCount: number): number[] {
+  const { value, max } = playerCountRange(block, playerCount);
+  return BLOCKS[block].combination && max > value ? Array.from({ length: max - value + 1 }, (_, i) => value + i) : [];
+}
+
 /** The Mega Empires games for this many players, one for each way of combining the boxes. */
 export function combinationsFor(playerCount: number): BlockId[] {
-  return (['mega', 'silk', 'silk3'] as const).filter((id) => BLOCKS[id].playerCounts.some((p) => p.value === playerCount));
+  return (['mega', 'silk', 'silk3'] as const).filter((id) => BLOCKS[id].playerCounts.some((p) => p.value <= playerCount && playerCount <= p.max));
 }
 
 /** Every player count a game on the start screen offers: Mega Empires' run on through its combinations. */
-export function playerCountsFor(top: BlockId): PlayerCount[] {
+export function playerCountsFor(top: BlockId): readonly PlayerCount[] {
   return top === 'mega' ? [...BLOCKS.mega.playerCounts, ...BLOCKS.silk3.playerCounts] : BLOCKS[top].playerCounts;
 }
 

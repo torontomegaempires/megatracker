@@ -1,8 +1,8 @@
 import { useId, useState } from 'react';
 import type { SpecialBuilding } from '../data';
-import { BLOCKS, buildingById, nationByName, nationsByAst, nationsIn, sameGame, seatGame } from '../data';
+import { BLOCKS, buildingById, exactCounts, nationByName, nationsByAst, nationsIn, playerCountRange, sameGame, seatGame } from '../data';
 import type { GameState } from '../engine/game';
-import { newGame, playerCountLabel } from '../engine/game';
+import { newGame, playerCountLabel, tableCountLabel } from '../engine/game';
 import type { SharedAstMode } from '../engine/standings';
 import { snapshotOf } from '../engine/standings';
 import { Icon } from '../components/Icon';
@@ -120,7 +120,7 @@ function Standings({ view, onEndTurn }: { view: TableView; onEndTurn: () => void
       </div>
       {view.name && <p className="shared-name">{view.name}</p>}
       <p className="shared-meta muted">
-        {BLOCKS[view.block].name} · {playerCountLabel(view.block, view.playerCount)} players · {astLabel(view.astMode)}
+        {BLOCKS[view.block].name} · {tableCountLabel(view.block, view.playerCount)} players · {astLabel(view.astMode)}
         {view.playedOn && ` · ${playedLabel(view.playedOn)}`}
         {!sameTable(view.block, game.block) && ` · This phone is tracking ${BLOCKS[game.block].name}`}
       </p>
@@ -497,6 +497,9 @@ export function CreateSheet({
   const [astMode, setAstMode] = useState<SharedAstMode>(() => draft0?.astMode ?? (game?.view.ast === 'expert' ? 'expert' : 'basic'));
   const [gameName, setGameName] = useState(() => draft0?.gameName ?? suggestGameName());
   const [isPublic, setIsPublic] = useState(() => draft0?.isPublic ?? false);
+  // Mega Empires' ranges don't say which block a few nations are in: only the exact count does.
+  const counts = block && playerCount !== undefined ? exactCounts(block, playerCount) : [];
+  const [exact, setExact] = useState<number | null>(() => draft0?.playerCount ?? (playerCount !== undefined && counts.indexOf(playerCount) > 0 ? playerCount : null));
   const [pass, setPass] = useState<GroupPass | null>(() => signIn?.pass ?? null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(() => (signIn?.error ? signInErrorText(signIn.error) : null));
@@ -506,8 +509,8 @@ export function CreateSheet({
   // Sharing the game this phone tracks, only nations with the Advances it holds make sense.
   const nations = freeNations(block, playerCount, []).filter((n) => setup || seatGame(block, playerCount, n.civ) === block);
   const picked = nations.some((n) => n.civ === nation) ? nation : '';
-  const draft = (): CreateDraft => ({ playerName: name.trim(), nation: picked, astMode, gameName: gameName.trim(), isPublic, setup });
-  const ready = !!name.trim() && !!picked && !!gameName.trim();
+  const draft = (): CreateDraft => ({ playerName: name.trim(), nation: picked, astMode, gameName: gameName.trim(), isPublic, setup, ...(exact !== null && { playerCount: exact }) });
+  const ready = !!name.trim() && !!picked && !!gameName.trim() && (counts.length === 0 || exact !== null);
 
   const signInNow = () => {
     let store: Storage | null = null;
@@ -542,7 +545,7 @@ export function CreateSheet({
     setError(null);
     try {
       await create(draft(), pass);
-      if (setup) dispatch({ type: 'start', block: seatGame(setup.block, setup.playerCount, picked), playerCount: setup.playerCount, buildings: setup.buildings, heritage: setup.heritage });
+      if (setup) dispatch({ type: 'start', block: seatGame(setup.block, exact ?? setup.playerCount, picked), playerCount: exact ?? setup.playerCount, buildings: setup.buildings, heritage: setup.heritage });
       dispatch({ type: 'setView', view: { ast: astMode } });
       onCreated?.();
       onClose();
@@ -580,6 +583,13 @@ export function CreateSheet({
           </div>
           <span className="hint">How the game is listed on Mega Games, with today’s date.</span>
         </div>
+        {counts.length > 0 && (
+          <div className="field stack">
+            <label>Exactly how many players?</label>
+            <Segmented label="Exact player count" columns={Math.min(counts.length, 5)} value={exact ?? -1} onChange={setExact} options={counts.map((n) => ({ value: n, label: String(n) }))} />
+            <span className="hint">It decides which block some nations belong to.</span>
+          </div>
+        )}
         {GROUP_SIGNIN && (
           <div className="field stack">
             <label>Group records</label>
@@ -661,7 +671,7 @@ export function JoinSheet({ initialCode, onJoined, onClose }: { initialCode: str
   // A nation someone at the table already has (or one not in this game) isn't offered, so it isn't picked.
   const picked = nations.some((n) => n.civ === nation) ? nation : '';
   // In a game with two sets of Advances, the nation picked says which this phone tracks.
-  const joining = found && (picked || !game || found.playerCount !== game.playerCount ? seatGame(found.block, found.playerCount, picked) : sameTable(found.block, game.block) ? game.block : found.block);
+  const joining = found && (picked || !game || playerCountRange(found.block, found.playerCount) !== playerCountRange(found.block, game.playerCount) ? seatGame(found.block, found.playerCount, picked) : sameTable(found.block, game.block) ? game.block : found.block);
   const differentBlock = !!game && !!joining && !sameGame(joining, game.block);
 
   const find = async () => {
@@ -701,7 +711,7 @@ export function JoinSheet({ initialCode, onJoined, onClose }: { initialCode: str
   return (
     <Sheet
       title={found ? `Join game ${found.code}` : 'Join a shared game'}
-      subtitle={found ? `${BLOCKS[found.block].name} · ${playerCountLabel(found.block, found.playerCount)} players · ${astLabel(found.astMode)}` : undefined}
+      subtitle={found ? `${BLOCKS[found.block].name} · ${tableCountLabel(found.block, found.playerCount)} players · ${astLabel(found.astMode)}` : undefined}
       onClose={onClose}
       footer={
         found ? (

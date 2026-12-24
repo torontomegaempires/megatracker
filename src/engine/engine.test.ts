@@ -57,9 +57,9 @@ describe('setup', () => {
   it('offers each game its own player counts', () => {
     const labels = (block: keyof typeof BLOCKS) => BLOCKS[block].playerCounts.map((p) => p.label);
     expect(labels('west')).toEqual(['3', '4', '5', '6', '7–8', '9']);
-    expect(labels('east')).toEqual([...labels('west'), '10', '11']); // with The Silk Road
+    expect(labels('east')).toEqual([...labels('west'), '10–11']); // with The Silk Road
     expect(labels('fareast')).toEqual(['6–8', '9–11']); // 3–5 players is one box, North or South
-    expect(labels('mega')).toEqual(['10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20']);
+    expect(labels('mega')).toEqual(['10–11', '12', '13–14', '15–18', '19–20']);
     expect(labels('fenorth')).toEqual(['3', '4', '5']);
     expect(labels('fesouth')).toEqual(['3', '4', '5']);
     expect(playerCountLabel('fareast', 6)).toBe('6–8');
