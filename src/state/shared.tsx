@@ -322,10 +322,11 @@ export function SharedProvider({ children }: { children: ReactNode }) {
     async (draft: CreateDraft, pass: GroupPass | null) => {
       const from = draft.setup ?? game;
       if (!from) return;
+      const playerCount = draft.playerCount ?? from.playerCount;
       // In a game with two sets of Advances, the nation picked says which this seat holds.
-      const block = draft.setup ? seatGame(draft.setup.block, draft.setup.playerCount, draft.nation) : from.block;
-      const setup: SeatSetup = { block, astMode: draft.astMode, playerCount: from.playerCount };
-      const from_ = draft.setup ? newGame(block, draft.setup.playerCount) : game!;
+      const block = draft.setup ? seatGame(draft.setup.block, playerCount, draft.nation) : from.block;
+      const setup: SeatSetup = { block, astMode: draft.astMode, playerCount };
+      const from_ = draft.setup ? newGame(block, playerCount) : game!;
       const snap = snapshotOf(from_);
       const body = seatUpdate(setup, snap, totalWith(null, 0, setup, snap), progressOf(from_));
       const request: CreateGameRequest = {

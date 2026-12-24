@@ -4,7 +4,7 @@ import type { AdvanceInput, LiveClient, LiveGame, SeatUpdateRequest, TurnCheckpo
 import { CHECKPOINT_PHASES, createLiveClient, POPULATION_RANGE, TREASURY_RANGE, TURN_RANGE } from '@torontomegaempires/megagames-client';
 import type { MockLiveApi } from '@torontomegaempires/megagames-client/mock';
 import type { BlockId, Credits } from '../data';
-import { BLOCKS, COLORS, rulesFor, seatGame } from '../data';
+import { BLOCKS, COLORS, playerCountRange, rulesFor, seatGame } from '../data';
 import type { GameState } from '../engine/game';
 import type { SeatScore, SeatSnapshot, SharedAstMode } from '../engine/standings';
 import { cleanSnapshot, standings } from '../engine/standings';
@@ -117,23 +117,20 @@ export const advanceSlug = (name: string) =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '');
 
-const MAX_PLAYERS: Record<BlockId, number> = { west: 9, east: 11, fareast: 11, fenorth: 5, fesouth: 5, mega: 20, silk: 20, silkfe: 20, silk3: 30, silk3fe: 30 };
-
 /**
  * The most seats a game may take. Megatracker saves a player-count range by its lowest count
- * (7 for 7–8), so the game is made with room for the top of the range.
+ * (7 for 7–8), so the game is made with room for the top of the range. In Mega Empires the host
+ * gives the exact count, as Mega Games works out each nation's block from it.
  */
 export function seatCap(block: BlockId, playerCount: number): number {
-  const counts = BLOCKS[block].playerCounts.map((p) => p.value);
-  const next = counts.find((c) => c > playerCount);
-  return next ? next - 1 : MAX_PLAYERS[block];
+  return BLOCKS[block].combination ? playerCount : playerCountRange(block, playerCount).max;
 }
 
 /** Megatracker's player-count choice for a game made with room for `cap` seats. */
 export function playerCountOf(block: BlockId, cap: number | null): number {
-  const counts = BLOCKS[block].playerCounts.map((p) => p.value);
-  if (cap === null) return counts[0];
-  return [...counts].reverse().find((c) => c <= cap) ?? counts[0];
+  if (cap === null) return BLOCKS[block].playerCounts[0].value;
+  const { value, max } = playerCountRange(block, cap);
+  return BLOCKS[block].combination ? Math.max(value, Math.min(max, cap)) : value;
 }
 
 /** What Megatracker keeps in a seat's `state`: enough to score it the same way on every phone. */
@@ -281,7 +278,7 @@ export function toTableView(game: LiveGame, replace?: { seat: number; snapshot: 
   const block = typeof box === 'string' && box in BLOCKS && BLOCKS[box].partOf === edition && !BLOCKS[box].combination ? box : edition;
   const astMode: SharedAstMode = hostState?.astMode === 'expert' ? 'expert' : 'basic';
   const playerCount =
-    typeof hostState?.playerCount === 'number' && BLOCKS[block].playerCounts.some((p) => p.value === hostState.playerCount)
+    typeof hostState?.playerCount === 'number' && playerCountOf(block, hostState.playerCount) === hostState.playerCount
       ? hostState.playerCount
       : playerCountOf(block, game.playerCount);
   const bySeat = new Map(game.seats.map((s) => [String(s.seat), s]));
