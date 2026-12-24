@@ -187,7 +187,7 @@ export const PLAYER_COUNTS = [
   { value: 15, label: '15–18' },
 ] as const;
 
-/** How a game's player count reads, using that game's own ranges (The Far East's 6 is 6–8). */
+/** How a game's player count reads, using that game's own ranges (The Far East's 9 is 9–11). */
 export function playerCountLabel(block: BlockId, playerCount: number): string {
   const label = (list: readonly { value: number; label: string }[]) => list.find((p) => p.value === playerCount)?.label;
   const range = playerCountRange(block, playerCount);
