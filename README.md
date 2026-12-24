@@ -64,7 +64,7 @@ https://megagames.torontomegaempires.com. Set it to a URL (for example a Mega Ga
 
 How the Game tab uses the API (`src/shared/megagames.ts`, `src/state/shared.tsx`):
 
-- The host creates a game, from the Game tab or the setup screen, for the edition, with room for
+- The host creates a game, from the Game tab or the start screen, for the edition, with room for
   the top of the player-count range. It carries a name (a suggested two-word name the host can
   change), the phone's date as the played date, and whether it is public or unlisted on Mega Games.
   The creator token (to end the game or remove a nation) and each seat token stay on that phone.
@@ -75,6 +75,16 @@ How the Game tab uses the API (`src/shared/megagames.ts`, `src/state/shared.tsx`
   `VITE_MEGAGAMES_SIGNIN=off` hides it (for a Mega Games without that page). With the mock, the
   sign-in comes straight back with the mock's pass (`mock`, for the group `toronto`). Without signing in, the game isn't in a group; after it ends, the
   host's phone offers Mega Games' claim link to add it to a group's records.
+- A new game opens in its lobby (`src/views/LobbyScreen.tsx`, `src/shared/lobby.ts`): everyone,
+  the host included, joins with a name and chooses a nation there, and the host starts the game.
+  Until the game has started and the seat has a nation, the seat is `entering`: no game starts on
+  the phone and nothing is queued to save. Late joiners pass through the same screen.
+  The create sends the table's A.S.T. side and, for The Far East with 3 to 5 players, its box, so
+  the lobby shows the right nations at once. A Mega Games before 0.13 sends neither back; joiners
+  then wait for the host to choose first.
+- Someone joining can sign in to Mega Games the same way as a host (`for=player`, no group), for a
+  single-use pass that ties their seat to their account and fills in their name. With the mock it
+  comes straight back as Ann, but the reload empties the mock, so the game's code is no longer found.
 - Each seat saves its snapshot in the seat's `state`, so every phone scores the table the same way
   with `src/engine/standings.ts`; it also sends its score, cities, A.S.T. position and, for The
   West and The East, its Advances, for Mega Games' records.

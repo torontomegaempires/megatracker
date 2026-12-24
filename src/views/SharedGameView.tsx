@@ -1,31 +1,30 @@
-import { useId, useState } from 'react';
-import type { SpecialBuilding } from '../data';
-import { BLOCKS, buildingById, exactCounts, nationByName, nationsByAst, nationsIn, playerCountRange, sameGame, seatGame } from '../data';
+import { useEffect, useId, useRef, useState } from 'react';
+import { BLOCKS, buildingById, exactCounts, sameGame } from '../data';
 import type { GameState } from '../engine/game';
-import { newGame, playerCountLabel, tableCountLabel } from '../engine/game';
+import { playerCountLabel, tableCountLabel } from '../engine/game';
 import type { SharedAstMode } from '../engine/standings';
-import { snapshotOf } from '../engine/standings';
 import { Icon } from '../components/Icon';
 import { Sheet } from '../components/Sheet';
-import { NationList, NationSwatch, Segmented } from '../components/ui';
-import { CODE_LENGTH, CONNECT_FRAGMENT, CONNECT_QUERY, GAME_NAME_MAX, NAME_MAX, normalizeCode } from '@torontomegaempires/megagames-client';
-import type { CreateDraft, GroupPass, NewGameSetup, SignInReturn } from '../shared/connect';
-import { prepareSignIn, signInErrorText } from '../shared/connect';
+import { NationSwatch, Segmented } from '../components/ui';
+import { CODE_LENGTH, CONNECT_FOR_PLAYER, CONNECT_FRAGMENT, CONNECT_QUERY, GAME_NAME_MAX, NAME_MAX, normalizeCode } from '@torontomegaempires/megagames-client';
+import type { CreateDraft, GroupPass, JoinReturn, NewGameSetup, PlayerPass, SignInReturn } from '../shared/connect';
+import { joinSignInErrorText, prepareJoinSignIn, prepareSignIn, signInErrorText } from '../shared/connect';
 import { suggestGameName } from '../shared/gameNames';
 import type { StandingView, TableView } from '../shared/megagames';
-import { claimUrl, gamePageUrl, GROUP_SIGNIN, progressOf, SITE_URL, USE_MOCK } from '../shared/megagames';
+import { claimUrl, gamePageUrl, GROUP_SIGNIN, SITE_URL, USE_MOCK } from '../shared/megagames';
 import { errorText, MOCK_SIGNIN_PARAM, PassRefused, savedPlayerName, useShared, useStandingsPolling } from '../state/shared';
 import { useGame, useStore } from '../state/store';
 import { movementOrder, turnStep } from '../engine/sequence';
 import { EndTurnButton } from './BoardFields';
 
-const astLabel = (m: SharedAstMode) => (m === 'basic' ? 'Basic A.S.T.' : 'Expert A.S.T.');
+export const astLabel = (m: SharedAstMode) => (m === 'basic' ? 'Basic A.S.T.' : 'Expert A.S.T.');
 
 /** The Game tab: create or join a shared game, then the table's standings. */
 export function SharedGameView({
   joinCode,
   onJoinHandled,
   signIn,
+  joinSignIn,
   onSignInHandled,
   onEndTurn,
 }: {
@@ -33,10 +32,11 @@ export function SharedGameView({
   joinCode: string | null;
   onJoinHandled: () => void;
   signIn: SignInReturn | null;
+  joinSignIn: JoinReturn | null;
   onSignInHandled: () => void;
 }) {
-  const { seat, view, notice, clearNotice } = useShared();
-  const [sheet, setSheet] = useState<null | 'create' | 'join'>(seat ? null : signIn ? 'create' : joinCode ? 'join' : null);
+  const { seat, view } = useShared();
+  const [sheet, setSheet] = useState<null | 'create' | 'join'>(seat ? null : signIn ? 'create' : joinCode || joinSignIn ? 'join' : null);
   useStandingsPolling(true);
 
   const close = () => {
@@ -47,14 +47,7 @@ export function SharedGameView({
 
   return (
     <>
-      {notice && (
-        <div className="notice notice-accent" role="status">
-          <span className="grow">{notice}</span>
-          <button type="button" className="btn btn-quiet" onClick={clearNotice}>
-            OK
-          </button>
-        </div>
-      )}
+      <Notice />
       {seat ? (
         view ? (
           <Standings view={view} onEndTurn={onEndTurn} />
@@ -67,8 +60,8 @@ export function SharedGameView({
             <h2>Game</h2>
           </div>
           <p className="goal-intro muted">
-            Share your score with the table. One player creates a game and reads out its code; everyone else joins with it. Each
-            phone then shows every nation’s score, rank and A.S.T. era as the game goes on.
+            Share your score with the table. One player creates a game and reads out its code; everyone else joins with it and
+            chooses a nation. Your progress so far is kept. Once the host starts the game, each phone shows every nation’s score, rank and A.S.T. era as the game goes on.
           </p>
           <div className="panel shared-me">
             <EndTurnButton onClick={onEndTurn} />
@@ -84,8 +77,22 @@ export function SharedGameView({
         </>
       )}
       {sheet === 'create' && <CreateSheet setup={null} signIn={signIn} onClose={close} />}
-      {sheet === 'join' && <JoinSheet initialCode={joinCode ?? ''} onClose={close} />}
+      {sheet === 'join' && <JoinSheet initialCode={joinCode ?? ''} signIn={joinSignIn} onClose={close} />}
     </>
+  );
+}
+
+/** Something to tell the player about their shared game, until they dismiss it. */
+export function Notice() {
+  const { notice, clearNotice } = useShared();
+  if (!notice) return null;
+  return (
+    <div className="notice notice-accent" role="status">
+      <span className="grow">{notice}</span>
+      <button type="button" className="btn btn-quiet" onClick={clearNotice}>
+        OK
+      </button>
+    </div>
   );
 }
 
@@ -153,6 +160,7 @@ function Standings({ view, onEndTurn }: { view: TableView; onEndTurn: () => void
           />
         ))}
       </ol>
+      {view.waiting.length > 0 && <p className="muted shared-waiting">Still choosing a nation: {view.waiting.map((w) => w.name).join(', ')}</p>}
       <p className="muted shared-formula">Score: Advance VP + cities + 5 per A.S.T. space moved + special-building VP + 5 for reaching the Late Iron Age alone{BLOCKS[view.block].combination && view.playerCount >= 12 && (view.playerCount >= 21 ? ' (or two or three players, each from a different trade block)' : ' (or two players, one from each trade block)')}.</p>
 
       {error && (
@@ -219,7 +227,7 @@ function playedLabel(date: string): string {
 }
 
 /** Where the game is recorded on Mega Games, and who can see it there. */
-function RecordLine({ view }: { view: TableView }) {
+export function RecordLine({ view }: { view: TableView }) {
   if (!view.group && view.isPublic === null) return null;
   const where = view.group ? `Recorded in ${view.group.name}` : 'Not recorded in a group';
   const who = view.isPublic === null ? '' : view.isPublic ? ' · Public on Mega Games' : ' · Private: unlisted on Mega Games';
@@ -380,7 +388,7 @@ function StandingRow({ row, mine, behind, onRemove }: { row: StandingView; mine:
   );
 }
 
-function ShareCode({ code }: { code: string }) {
+export function ShareCode({ code }: { code: string }) {
   const [copied, setCopied] = useState(false);
   const link = `${location.origin}/?join=${code}`;
   return (
@@ -410,59 +418,64 @@ function ShareCode({ code }: { code: string }) {
 /** Whether two games can be at one table: the same game, or the two sides of one. */
 const sameTable = (a: GameState['block'], b: GameState['block']) => sameGame(BLOCKS[a].sides?.we ?? a, BLOCKS[b].sides?.we ?? b);
 
-/** The nations of this game still free to pick, in A.S.T. order: those no one at the table has taken. */
-export function freeNations(block: GameState['block'], playerCount: number, taken: string[]): SpecialBuilding[] {
-  const takenIds = new Set(taken.map((t) => nationByName(t)?.id ?? t.trim().toLowerCase()));
-  return nationsByAst(nationsIn(block, playerCount)).filter((n) => !takenIds.has(n.id) && !takenIds.has(n.civ.toLowerCase()));
-}
-
-function PlayerFields({
+function NameField({
   name,
-  nation,
   setName,
-  setNation,
-  nations,
-  taken,
   players = [],
+  hint,
 }: {
   name: string;
-  nation: string;
   setName: (v: string) => void;
-  setNation: (v: string) => void;
-  /** The nations free to pick. */
-  nations: SpecialBuilding[];
-  taken: string[];
   /** Names from the host's group to pick from, in place of typing. */
   players?: string[];
+  hint: string;
 }) {
   const id = useId();
-  const selected = nations.find((n) => n.civ === nation)?.id;
   return (
-    <>
-      <div className="field stack">
-        <label htmlFor={`${id}-name`}>Your name</label>
-        {players.length > 0 && (
-          <div className="chips" role="group" aria-label="Players in your group">
-            {players.map((p) => (
-              <button key={p} type="button" className="chip" aria-pressed={p === name.trim()} onClick={() => setName(p)}>
-                {p}
-              </button>
-            ))}
-          </div>
-        )}
-        <input id={`${id}-name`} value={name} maxLength={NAME_MAX} autoComplete="nickname" onChange={(e) => setName(e.target.value)} />
-      </div>
-      <div className="field stack">
-        <label>Your nation</label>
-        {nations.length > 0 ? (
-          <NationList nations={nations} selected={selected} onPick={(n) => setNation(n.civ)} label="Your nation" />
-        ) : (
-          <p className="hint">Every nation in this game has been taken.</p>
-        )}
-        {taken.length > 0 && <span className="hint">Already playing: {taken.join(', ')}</span>}
-      </div>
-    </>
+    <div className="field stack">
+      <label htmlFor={id}>Your name</label>
+      {players.length > 0 && (
+        <div className="chips" role="group" aria-label="Players in your group">
+          {players.map((p) => (
+            <button key={p} type="button" className="chip" aria-pressed={p === name.trim()} onClick={() => setName(p)}>
+              {p}
+            </button>
+          ))}
+        </div>
+      )}
+      <input id={id} value={name} maxLength={NAME_MAX} autoComplete="nickname" onChange={(e) => setName(e.target.value)} />
+      <span className="hint">{hint}</span>
+    </div>
   );
+}
+
+/** This phone's storage, where choices wait while the player signs in to Mega Games, or null when it is blocked. */
+function waitingRoom(): Storage | null {
+  try {
+    return localStorage;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Leaves for Mega Games' sign-in page. The mock has none, so it comes straight back with a pretend
+ * answer: a group and its players for a host, or an account's name for a player.
+ */
+function goSignIn(url: string) {
+  if (!USE_MOCK) return location.assign(url);
+  const asked = new URL(url).searchParams;
+  const answer = new URLSearchParams({ [CONNECT_FRAGMENT.state]: asked.get(CONNECT_QUERY.state)! });
+  if (asked.get(CONNECT_QUERY.for) === CONNECT_FOR_PLAYER) {
+    answer.set(CONNECT_FRAGMENT.pass, 'mock');
+    answer.set(CONNECT_FRAGMENT.name, 'Ann');
+  } else {
+    answer.set(CONNECT_FRAGMENT.grant, 'mock');
+    answer.set(CONNECT_FRAGMENT.group, 'toronto');
+    answer.set(CONNECT_FRAGMENT.groupName, 'Toronto Mega Empires');
+    for (const p of ['Ann', 'Bo', 'Cy']) answer.append(CONNECT_FRAGMENT.player, p);
+  }
+  location.assign(`${asked.get(CONNECT_QUERY.return)}?${MOCK_SIGNIN_PARAM}=1#${answer}`);
 }
 
 function defaultNation(game: GameState | null): string {
@@ -471,29 +484,26 @@ function defaultNation(game: GameState | null): string {
 }
 
 /**
- * Create a shared game, with this phone as the host. From the Game tab it shares the game this
- * phone is tracking; from the setup screen (`setup`) it starts that game once created. Signing in
+ * Create a shared game, with this phone as the host, which opens its lobby. From the Game tab it
+ * shares the game this phone is tracking; from the start screen (`setup`), a new one. Signing in
  * to Mega Games leaves the page: the choices wait in storage and the sheet reopens with `signIn`.
  */
 export function CreateSheet({
   setup: setupProp,
   signIn,
-  onCreated,
   onClose,
 }: {
   setup: NewGameSetup | null;
   signIn: SignInReturn | null;
-  onCreated?: () => void;
   onClose: () => void;
 }) {
-  const { game, dispatch } = useStore();
+  const { game } = useStore();
   const { create } = useShared();
   const draft0 = signIn?.draft;
   const setup = draft0 ? draft0.setup : setupProp;
   const block = setup?.block ?? game?.block;
   const playerCount = setup?.playerCount ?? game?.playerCount;
   const [name, setName] = useState(() => draft0?.playerName ?? savedPlayerName());
-  const [nation, setNation] = useState(() => draft0?.nation ?? setupProp?.nation ?? defaultNation(game));
   const [astMode, setAstMode] = useState<SharedAstMode>(() => draft0?.astMode ?? (game?.view.ast === 'expert' ? 'expert' : 'basic'));
   const [gameName, setGameName] = useState(() => draft0?.gameName ?? suggestGameName());
   const [isPublic, setIsPublic] = useState(() => draft0?.isPublic ?? false);
@@ -506,38 +516,19 @@ export function CreateSheet({
   const gameNameId = useId();
   if (!block || playerCount === undefined) return null;
 
-  // Sharing the game this phone tracks, only nations with the Advances it holds make sense.
-  const nations = freeNations(block, playerCount, []).filter((n) => setup || seatGame(block, playerCount, n.civ) === block);
-  const picked = nations.some((n) => n.civ === nation) ? nation : '';
-  const draft = (): CreateDraft => ({ playerName: name.trim(), nation: picked, astMode, gameName: gameName.trim(), isPublic, setup, ...(exact !== null && { playerCount: exact }) });
-  const ready = !!name.trim() && !!picked && !!gameName.trim() && (counts.length === 0 || exact !== null);
+  // Sharing the game this phone tracks keeps its nation. Otherwise the host chooses one in the lobby.
+  const nation = setup ? '' : defaultNation(game);
+  const draft = (): CreateDraft => ({ playerName: name.trim(), nation, astMode, gameName: gameName.trim(), isPublic, setup, ...(exact !== null && { playerCount: exact }) });
+  const ready = !!name.trim() && !!gameName.trim() && (counts.length === 0 || exact !== null);
 
   const signInNow = () => {
-    let store: Storage | null = null;
-    try {
-      store = localStorage;
-    } catch {
-      store = null;
-    }
+    const store = waitingRoom();
     if (!store) {
       setError('This browser won’t keep your choices while you sign in. Create the game without a group.');
       return;
     }
     setBusy(true);
-    const returnTo = `${location.origin}/`;
-    const url = prepareSignIn(SITE_URL, returnTo, draft(), store);
-    if (USE_MOCK) {
-      // No Mega Games to sign in to: come straight back with a pretend pass for a pretend group.
-      const state = new URL(url).searchParams.get(CONNECT_QUERY.state)!;
-      const answer = new URLSearchParams({
-        [CONNECT_FRAGMENT.state]: state,
-        [CONNECT_FRAGMENT.grant]: 'mock',
-        [CONNECT_FRAGMENT.group]: 'toronto',
-        [CONNECT_FRAGMENT.groupName]: 'Toronto Mega Empires',
-      });
-      for (const p of ['Ann', 'Bo', 'Cy']) answer.append(CONNECT_FRAGMENT.player, p);
-      location.assign(`${returnTo}?${MOCK_SIGNIN_PARAM}=1#${answer}`);
-    } else location.assign(url);
+    goSignIn(prepareSignIn(SITE_URL, `${location.origin}/`, draft(), store));
   };
 
   const submit = async () => {
@@ -545,9 +536,6 @@ export function CreateSheet({
     setError(null);
     try {
       await create(draft(), pass);
-      if (setup) dispatch({ type: 'start', block: seatGame(setup.block, exact ?? setup.playerCount, picked), playerCount: exact ?? setup.playerCount, buildings: setup.buildings, heritage: setup.heritage });
-      dispatch({ type: 'setView', view: { ast: astMode } });
-      onCreated?.();
       onClose();
     } catch (e) {
       if (e instanceof PassRefused) setPass(null);
@@ -612,7 +600,12 @@ export function CreateSheet({
             )}
           </div>
         )}
-        <PlayerFields name={name} nation={picked} setName={setName} setNation={setNation} nations={nations} taken={[]} players={pass?.players} />
+        <NameField
+          name={name}
+          setName={setName}
+          players={pass?.players}
+          hint={nation ? `You’re playing ${nation}, with your progress so far. You can change nation in the lobby.` : 'You choose your nation in the lobby, with everyone else.'}
+        />
         <div className="field stack">
           <label>A.S.T. for everyone’s era</label>
           <Segmented<SharedAstMode>
@@ -655,24 +648,20 @@ export function CreateSheet({
   );
 }
 
-/** Join a game by its code. Used on the Game tab and on the setup screen (where there is no game yet). */
-export function JoinSheet({ initialCode, onJoined, onClose }: { initialCode: string; onJoined?: () => void; onClose: () => void }) {
-  const { game, dispatch } = useStore();
+/**
+ * Join a game by its code, then say who you are: sign in to Mega Games, or just a name. That puts
+ * this phone in the game's lobby (LobbyScreen), where nations are chosen. Signing in leaves the
+ * page: the code waits in storage and the sheet reopens with `signIn`.
+ */
+export function JoinSheet({ initialCode, signIn, onClose }: { initialCode: string; signIn: JoinReturn | null; onClose: () => void }) {
   const { find: findGame, join } = useShared();
-  const [code, setCode] = useState(normalizeCode(initialCode));
+  const [code, setCode] = useState(() => normalizeCode(signIn?.draft.code ?? initialCode));
   const [found, setFound] = useState<TableView | null>(null);
-  const [name, setName] = useState(savedPlayerName);
-  const [nation, setNation] = useState(() => defaultNation(game));
+  const [pass, setPass] = useState<PlayerPass | null>(() => signIn?.pass ?? null);
+  const [name, setName] = useState(() => signIn?.pass?.name || signIn?.draft.name || savedPlayerName());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const codeId = useId();
-  const taken = found ? found.standings.map((s) => s.nation) : [];
-  const nations = found ? freeNations(found.block, found.playerCount, taken) : [];
-  // A nation someone at the table already has (or one not in this game) isn't offered, so it isn't picked.
-  const picked = nations.some((n) => n.civ === nation) ? nation : '';
-  // In a game with two sets of Advances, the nation picked says which this phone tracks.
-  const joining = found && (picked || !game || playerCountRange(found.block, found.playerCount) !== playerCountRange(found.block, game.playerCount) ? seatGame(found.block, found.playerCount, picked) : sameTable(found.block, game.block) ? game.block : found.block);
-  const differentBlock = !!game && !!joining && !sameGame(joining, game.block);
 
   const find = async () => {
     setBusy(true);
@@ -680,7 +669,10 @@ export function JoinSheet({ initialCode, onJoined, onClose }: { initialCode: str
     try {
       const v = await findGame(code);
       if (v.status === 'ended') setError(`Game ${v.code} has ended.`);
-      else setFound(v);
+      else {
+        setFound(v);
+        if (signIn?.error) setError(joinSignInErrorText(signIn.error));
+      }
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -688,34 +680,47 @@ export function JoinSheet({ initialCode, onJoined, onClose }: { initialCode: str
     }
   };
 
-  const submit = async () => {
-    if (!found || !joining) return;
-    if (differentBlock && !window.confirm(`Game ${found.code} is ${BLOCKS[found.block].name}. Joining it as ${picked} starts a new game on this phone and clears your Advances and credits.`))
+  // A join link, or coming back from signing in, already says which game.
+  const known = useRef(code.length === CODE_LENGTH);
+  useEffect(() => {
+    if (!known.current) return;
+    known.current = false;
+    void find();
+  });
+
+  const signInNow = () => {
+    const store = waitingRoom();
+    if (!store || !found) {
+      setError('This browser won’t remember the game while you sign in. Enter your name to join without an account.');
       return;
+    }
+    setBusy(true);
+    goSignIn(prepareJoinSignIn(SITE_URL, `${location.origin}/`, { code: found.code, name: name.trim() }, store));
+  };
+
+  const submit = async () => {
+    if (!found) return;
     setBusy(true);
     setError(null);
-    const fresh = !game || differentBlock;
     try {
-      const from = fresh ? newGame(joining, found.playerCount) : game;
-      const v = await join(found, name.trim(), picked, snapshotOf(from), progressOf(from));
-      if (fresh) dispatch({ type: 'start', block: joining, playerCount: v.playerCount });
-      dispatch({ type: 'setView', view: { ast: v.astMode } });
-      onJoined?.();
+      await join(found, name.trim(), pass);
       onClose();
     } catch (e) {
+      if (e instanceof PassRefused) setPass(null);
       setError(errorText(e));
       setBusy(false);
     }
   };
 
+  const joined = found ? [...found.standings, ...found.waiting].sort((a, b) => a.seat - b.seat).map((p) => p.name) : [];
   return (
     <Sheet
-      title={found ? `Join game ${found.code}` : 'Join a shared game'}
-      subtitle={found ? `${BLOCKS[found.block].name} · ${tableCountLabel(found.block, found.playerCount)} players · ${astLabel(found.astMode)}` : undefined}
+      title={found ? `Join ${found.name ?? `game ${found.code}`}` : 'Join a shared game'}
+      subtitle={found ? `${found.code} · ${BLOCKS[found.block].name} · ${tableCountLabel(found.block, found.playerCount)} players` : undefined}
       onClose={onClose}
       footer={
         found ? (
-          <button type="button" className="btn btn-primary" disabled={busy || !name.trim() || !picked} onClick={submit}>
+          <button type="button" className="btn btn-primary" disabled={busy || !name.trim()} onClick={submit}>
             Join
           </button>
         ) : (
@@ -728,7 +733,7 @@ export function JoinSheet({ initialCode, onJoined, onClose }: { initialCode: str
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          void (found ? picked && name.trim() && submit() : code.length === CODE_LENGTH && find());
+          if (!busy) void (found ? name.trim() && submit() : code.length === CODE_LENGTH && find());
         }}
       >
         {!found ? (
@@ -745,12 +750,34 @@ export function JoinSheet({ initialCode, onJoined, onClose }: { initialCode: str
               placeholder="K7QX"
               onChange={(e) => setCode(normalizeCode(e.target.value))}
             />
-            <span className="hint">Ask the host for the {CODE_LENGTH}-character code on their Game tab.</span>
+            <span className="hint">Ask the host for the {CODE_LENGTH}-character code on their screen.</span>
           </div>
         ) : (
           <>
-            <PlayerFields name={name} nation={picked} setName={setName} setNation={setNation} nations={nations} taken={taken} />
-            {differentBlock && <p className="hint">{sameTable(found.block, game!.block) ? `This phone is tracking a nation with the other set of Advances: joining as ${picked} starts a new game.` : `This phone is tracking ${BLOCKS[game!.block].name}: joining starts a new game for ${BLOCKS[found.block].name}.`}</p>}
+            {GROUP_SIGNIN && (
+              <div className="field stack">
+                <label>Mega Games account</label>
+                {pass ? (
+                  <div className="shared-group">
+                    <span className="grow">
+                      Signed in{pass.name && <> as <strong>{pass.name}</strong></>}
+                    </span>
+                    <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => setPass(null)}>
+                      Don’t use it
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <button type="button" className="btn btn-block" disabled={busy} onClick={signInNow}>
+                      Sign in to Mega Games
+                    </button>
+                    <span className="hint">Optional. The game is then listed with yours on Mega Games.</span>
+                  </>
+                )}
+              </div>
+            )}
+            <NameField name={name} setName={setName} hint={found.lobby ? 'You choose your nation in the lobby.' : 'The game has started: you choose your nation next.'} />
+            {joined.length > 0 && <p className="hint">Already here: {joined.join(', ')}</p>}
           </>
         )}
         {error && (

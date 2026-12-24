@@ -1,7 +1,7 @@
 // Megatracker's side of the Mega Games live-game API: which server to use (or the in-memory mock),
 // and how a Megatracker game maps onto the API's games and seats.
-import type { AdvanceInput, LiveClient, LiveGame, SeatUpdateRequest, TurnCheckpoint as SentCheckpoint } from '@torontomegaempires/megagames-client';
-import { CHECKPOINT_PHASES, createLiveClient, POPULATION_RANGE, TREASURY_RANGE, TURN_RANGE } from '@torontomegaempires/megagames-client';
+import type { AdvanceInput, FarEastBox, LiveClient, LiveGame, SeatUpdateRequest, TurnCheckpoint as SentCheckpoint } from '@torontomegaempires/megagames-client';
+import { CHECKPOINT_PHASES, createLiveClient, FAR_EAST_BOXES, POPULATION_RANGE, TREASURY_RANGE, TURN_RANGE } from '@torontomegaempires/megagames-client';
 import type { MockLiveApi } from '@torontomegaempires/megagames-client/mock';
 import type { BlockId, Credits } from '../data';
 import { BLOCKS, COLORS, playerCountRange, rulesFor, seatGame } from '../data';
@@ -79,6 +79,11 @@ export const EDITION: Record<BlockId, string> = {
   silk3fe: 'mega-empires',
 };
 const BLOCK_OF: Record<string, BlockId> = { 'the-west': 'west', 'the-east': 'east', 'the-far-east': 'fareast', 'mega-empires': 'mega' };
+/** The Far East's boxes, by Mega Games' names for them. */
+const BLOCK_OF_BOX: Record<FarEastBox, BlockId> = { north: 'fenorth', south: 'fesouth' };
+/** The box to create a game with, for a game that is only one of The Far East's. */
+export const boxOfBlock = (block: BlockId): FarEastBox | undefined => FAR_EAST_BOXES.find((b) => BLOCK_OF_BOX[b] === block);
+
 /** Mega Empires' games, by the boxes combined. A Mega Games from before combinations says nothing: The West and The East. */
 const BLOCK_OF_COMBINATION: Record<string, BlockId> = { 'west-east': 'mega', 'east-far-east': 'silk', 'west-east-far-east': 'silk3' };
 /** The game an edition and combination make, or null for one Megatracker doesn't track. */
@@ -250,8 +255,22 @@ export interface TableView {
   playerCount: number;
   astMode: SharedAstMode;
   status: GameStatus;
+  /** Players are gathering and choosing nations: the host hasn't started the game. */
+  lobby: boolean;
+  /** The host still has to choose a nation before anyone knows which of the game's boxes is played. */
+  boxUnknown: boolean;
+  /** False while nobody has said which side of the A.S.T. is played, so `astMode` is only a default. */
+  astKnown: boolean;
   asOf: string;
   standings: StandingView[];
+  /** Who has joined without choosing a nation yet, before or after the start. */
+  waiting: WaitingView[];
+}
+
+export interface WaitingView {
+  seat: number;
+  name: string;
+  host: boolean;
 }
 
 /** The snapshot a seat shows: its own state when a Megatracker phone saved it, or what Mega Games holds. */
@@ -272,15 +291,22 @@ function snapshotOfSeat(table: BlockId, playerCount: number, seat: LiveGame['sea
 export function toTableView(game: LiveGame, replace?: { seat: number; snapshot: SeatSnapshot; turn?: number }): TableView | null {
   const edition = blockOfEdition(game.edition.slug, game.combination?.slug);
   if (!edition) return null;
-  const hostState = seatStateOf(game.seats.find((s) => s.host)?.state);
-  // The host's box of the edition's game (North or South of The Far East), if it says.
-  const box = hostState?.block;
+  const hostSeat = game.seats.find((s) => s.host);
+  const hostState = seatStateOf(hostSeat?.state);
+  // The Far East with 3 to 5 players is one of its boxes. The game says which from the start; from a
+  // Mega Games before that (client 0.10.0), only the host's seat does, once it has a nation.
+  const smallest = BLOCKS[edition].playerCounts[0].value;
+  const boxUnknown = edition === 'fareast' && !game.box && !hostSeat && game.playerCount !== null && game.playerCount < smallest;
+  const box = (edition === 'fareast' && game.box && BLOCK_OF_BOX[game.box]) || hostState?.block;
   const block = typeof box === 'string' && box in BLOCKS && BLOCKS[box].partOf === edition && !BLOCKS[box].combination ? box : edition;
-  const astMode: SharedAstMode = hostState?.astMode === 'expert' ? 'expert' : 'basic';
+  const saidAst = game.astMode ?? hostState?.astMode;
+  const astMode: SharedAstMode = saidAst === 'expert' ? 'expert' : 'basic';
   const playerCount =
     typeof hostState?.playerCount === 'number' && playerCountOf(block, hostState.playerCount) === hostState.playerCount
       ? hostState.playerCount
-      : playerCountOf(block, game.playerCount);
+      : boxUnknown
+        ? game.playerCount!
+        : playerCountOf(block, game.playerCount);
   const bySeat = new Map(game.seats.map((s) => [String(s.seat), s]));
   const snapshots = new Map(game.seats.map((s) => [String(s.seat), replace?.seat === s.seat ? replace.snapshot : snapshotOfSeat(block, playerCount, s)]));
   const rows = standings(
@@ -300,6 +326,11 @@ export function toTableView(game: LiveGame, replace?: { seat: number; snapshot: 
     playerCount,
     astMode,
     status: game.status === 'live' ? 'active' : 'ended',
+    // A Mega Games from before lobbies sends neither.
+    lobby: game.lobby === true,
+    boxUnknown,
+    astKnown: !!saidAst,
+    waiting: (game.waiting ?? []).map(({ seat, name, host }) => ({ seat, name, host })),
     asOf: game.asOf,
     standings: rows.map((r) => {
       const s = bySeat.get(r.id)!;

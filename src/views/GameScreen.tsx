@@ -12,7 +12,7 @@ import { useTheme, type Theme } from '../state/theme';
 import { APP_BUILT_AT, APP_COMMIT, APP_VERSION, versionLabel } from '../version';
 import { AdvancesView, Cart } from './AdvancesView';
 import { SharedGameView } from './SharedGameView';
-import type { SignInReturn } from '../shared/connect';
+import type { JoinReturn, SignInReturn } from '../shared/connect';
 import { CalamitiesView, CalamityTray, CitiesView, SpecialsView, TradeView } from './OtherViews';
 import { FeedbackSheet } from './FeedbackSheet';
 import { BoardSheet, BoardStrip, EndTurnSheet } from './BoardFields';
@@ -38,6 +38,8 @@ function NationButton({ onClick }: { onClick: () => void }) {
   const seated = seat && view?.code === seat.code ? view.standings.find((r) => r.seat === seat.seat)?.nation : undefined;
   const chosen = game.buildings.civ ? buildingById(game.buildings.civ)?.civ : undefined;
   const nation = seated || chosen;
+  // Fixed for as long as the shared game runs (NationSheet says so).
+  const locked = !!seated && view?.status === 'active';
   const color = nation ? nationByName(nation)?.color : undefined;
   return (
     <button
@@ -45,7 +47,7 @@ function NationButton({ onClick }: { onClick: () => void }) {
       className={`brand-name${color ? ' brand-nation' : ' brand-choose'}`}
       style={color ? nationStyle(color) : undefined}
       title={BLOCKS[game.block].name}
-      aria-label={nation ? `Your nation is ${nation}. Change it` : 'Choose nation'}
+      aria-label={nation ? `Your nation is ${nation}${locked ? '' : '. Change it'}` : 'Choose nation'}
       onClick={onClick}
     >
       {nation ?? 'Choose Nation'}
@@ -73,17 +75,19 @@ export function GameScreen({
   joinCode,
   onJoinHandled,
   signIn,
+  joinSignIn,
   onSignInHandled,
   openGame,
 }: {
   joinCode: string | null;
   onJoinHandled: () => void;
   signIn: SignInReturn | null;
+  joinSignIn: JoinReturn | null;
   onSignInHandled: () => void;
   openGame: boolean;
 }) {
   const { game } = useGame();
-  const [tab, setTab] = useState<Tab>(joinCode || signIn || openGame ? 'game' : 'advances');
+  const [tab, setTab] = useState<Tab>(joinCode || signIn || joinSignIn || openGame ? 'game' : 'advances');
   const [overlay, setOverlay] = useState<Overlay>(null);
   const [focusHand, setFocusHand] = useState(false);
   const clearFocusHand = useCallback(() => setFocusHand(false), []);
@@ -139,7 +143,7 @@ export function GameScreen({
         {tab === 'cities' && <CitiesView onPurchase={() => setTab('advances')} onBuild={() => setOverlay({ kind: 'board', focus: 'build' })} />}
         {tab === 'trade' && <TradeView focusHand={focusHand} onFocused={clearFocusHand} />}
         {tab === 'calamities' && <CalamitiesView onOpen={(name) => setOverlay({ kind: 'calamity', name })} />}
-        {tab === 'game' && <SharedGameView onEndTurn={() => setOverlay({ kind: 'endTurn' })} joinCode={joinCode} onJoinHandled={onJoinHandled} signIn={signIn} onSignInHandled={onSignInHandled} />}
+        {tab === 'game' && <SharedGameView onEndTurn={() => setOverlay({ kind: 'endTurn' })} joinCode={joinCode} onJoinHandled={onJoinHandled} signIn={signIn} joinSignIn={joinSignIn} onSignInHandled={onSignInHandled} />}
         {tab === 'specials' && <SpecialsView onActivated={(toAdvances) => toAdvances && setTab('advances')} />}
       </main>
 
@@ -358,7 +362,8 @@ function AboutSheet({ onClose, onFeedback }: { onClose: () => void; onFeedback: 
         </p>
         <p className="muted">
           Your game is saved on this device. In a shared game, your name, nation and progress also go to Mega
-          Games so the table can see them, and a game recorded in a group stays on its Mega Games page.
+          Games so the table can see them, and a game recorded in a group stays on its Mega Games page. If you sign
+          in to join one, your seat is also tied to your Mega Games account.
         </p>
         <p className="muted">
           Version {APP_VERSION} · build {APP_COMMIT} · {new Date(APP_BUILT_AT).toLocaleDateString()}

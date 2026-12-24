@@ -10,6 +10,14 @@ The live version shows in the app (Menu, and About) and at `/version.json` on th
 
 ## [Unreleased]
 
+### Added
+- Shared games have a lobby. After joining with the code, you see who's in and which nations are taken, and choose yours there. The host starts the game when the table is ready; anyone still choosing, or who joins late, goes straight in once they have a nation.
+- When joining a shared game you can sign in to Mega Games, so the game is listed with yours. It's optional: a name is enough.
+
+### Changed
+- The first screen has three buttons: Start a game, Create a shared game and Join a shared game. Starting a game asks for your nation as its last step, and you can still change it later.
+- In a shared game, your nation can't change once the game has started. If it's wrong, the host can remove you so you can join again; your Advances and credits stay on your phone.
+
 ## [0.20.1] - 2026-12-24
 
 ### Fixed

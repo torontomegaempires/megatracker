@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CreateDraft, StorageLike } from './connect';
-import { prepareSignIn, readSignInReturn } from './connect';
+import { prepareJoinSignIn, prepareSignIn, readJoinReturn, readSignInReturn } from './connect';
 import { GAME_NAME_MAX, GAME_NAME_WORDS } from '@torontomegaempires/megagames-client';
 import { localDate, suggestGameName } from './gameNames';
 
@@ -65,6 +65,35 @@ describe('signing in to Mega Games to record a game', () => {
     const hash = `#mg_state=${url.searchParams.get('state')}&mg_grant=p&mg_group=t&mg_group_name=T`;
     expect(readSignInReturn(hash, storage, 1000)).not.toBeNull();
     expect(readSignInReturn(hash, storage, 1000)).toBeNull();
+  });
+});
+
+describe('signing in to Mega Games to join a game', () => {
+  const join = { code: 'K7QX', name: 'An' };
+  const trip = (answer: Record<string, string>, storage = memoryStorage()) => {
+    const url = new URL(prepareJoinSignIn('https://megagames.example', 'https://megatracker.example/', join, storage, 1000));
+    return { url, storage, hash: `#${new URLSearchParams({ mg_state: url.searchParams.get('state')!, ...answer })}` };
+  };
+
+  it('asks for a player’s pass and comes back to the same game with it and their name', () => {
+    const { url, storage, hash } = trip({ mg_pass: 'pass-1', mg_name: ' Ann ' });
+    expect(url.pathname).toBe('/connect/megatracker');
+    expect(url.searchParams.get('for')).toBe('player');
+    expect(url.search).not.toContain('K7QX');
+    // It isn't mistaken for a host's answer, nor kept.
+    expect(readSignInReturn(hash, storage, 1000)).toBeNull();
+    expect(readJoinReturn(hash, storage, 1000)).toEqual({ draft: join, pass: { pass: 'pass-1', name: 'Ann' }, error: null });
+    expect(storage.data.size).toBe(0);
+    expect(readJoinReturn(hash, storage, 1000)).toBeNull();
+  });
+
+  it('manages without a name on the account, and says why there is no pass', () => {
+    const unnamed = trip({ mg_pass: 'p' });
+    expect(readJoinReturn(unnamed.hash, unnamed.storage, 1000)?.pass).toEqual({ pass: 'p', name: null });
+    const cancelled = trip({ mg_error: 'cancelled' });
+    expect(readJoinReturn(cancelled.hash, cancelled.storage, 1000)).toEqual({ draft: join, pass: null, error: 'cancelled' });
+    const late = trip({ mg_pass: 'p' });
+    expect(readJoinReturn(late.hash, late.storage, 1000 + 31 * 60_000)).toBeNull();
   });
 });
 
