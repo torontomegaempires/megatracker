@@ -42,6 +42,8 @@ describe('Mega Games mapping', () => {
       }
     }
     expect(seatCap('west', 7)).toBe(8);
+    expect(seatCap('fareast', 6)).toBe(6);
+    expect(seatCap('fareast', 7)).toBe(8);
     expect(seatCap('fareast', 9)).toBe(11);
     expect(seatCap('fenorth', 5)).toBe(5);
     expect(seatCap('mega', 15)).toBe(15);

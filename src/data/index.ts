@@ -65,9 +65,10 @@ export const BLOCKS: Record<BlockId, Block> = {
   west: { name: 'The West', mark: 'W', rules: 'we', playerCounts: [pc(3), pc(4), pc(5), pc(6), pc(7, 8), pc(9)] },
   east: { name: 'The East', mark: 'E', rules: 'we', playerCounts: [pc(3), pc(4), pc(5), pc(6), pc(7, 8), pc(9), pc(10, 11)] },
   // The Far East adds its extra commodity sets at 9–11 players and a census board for 6–11.
-  // 6–8 is saved as 6, so the whole range starts with 6 players' 5 credits (a group decision).
+  // 6 players start with 5 credits and 7 or more with none (its 6–11 player rulebook). Games saved
+  // when 6–8 was one choice are 6, and keep the credits they started with.
   // With 3–5 players it is one box, North or South, so both boxes together start at 6.
-  fareast: { name: 'The Far East', mark: 'FE', rules: 'fe', playerCounts: [pc(6, 8), pc(9, 11)], part: 'Both' },
+  fareast: { name: 'The Far East', mark: 'FE', rules: 'fe', playerCounts: [pc(6), pc(7, 8), pc(9, 11)], part: 'Both' },
   fenorth: { name: 'The Far East – North', mark: 'FE', rules: 'fe', playerCounts: [pc(3), pc(4), pc(5)], partOf: 'fareast', part: 'North', nations: ['mongol', 'heian', 'ming', 'tang', 'song'] },
   fesouth: { name: 'The Far East – South', mark: 'FE', rules: 'fe', playerCounts: [pc(3), pc(4), pc(5)], partOf: 'fareast', part: 'South', nations: ['majapahit', 'daiviet', 'srivijaya', 'khmer', 'sulawesi'] },
   mega: { name: 'Mega Empires', mark: 'ME', rules: 'we', playerCounts: [pc(10, 11), ...TWO_BLOCKS], part: 'West + East', combination: 'west-east' },
