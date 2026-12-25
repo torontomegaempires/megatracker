@@ -10,6 +10,8 @@ The live version shows in the app (Menu, and About) and at `/version.json` on th
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-24
+
 ### Changed
 - You no longer choose a nation before starting a game: you go straight in, and choose it any time before you end turn 1. If you haven't by then, ending the turn asks for it.
 - In a shared game, the host can start, and you can join, without a nation. You can also change yours until you end turn 1. The table waits for anyone still choosing; the host can start the next turn without them, or remove them from the Game tab.
