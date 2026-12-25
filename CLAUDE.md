@@ -1,6 +1,8 @@
 # Megatracker
 
-See [README.md](README.md) for what the app does, the code layout and the release process.
+See [docs/features.md](docs/features.md) for what the app does,
+[docs/development.md](docs/development.md) for the code layout and
+[docs/releasing.md](docs/releasing.md) for the release process.
 [PRODUCT.md](PRODUCT.md) and [DESIGN.md](DESIGN.md) describe who it is for and how it looks.
 
 ## Starting work
